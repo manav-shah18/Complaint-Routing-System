@@ -394,3 +394,34 @@ def lemmatize_tokens(
         )
         for token in tokens
     ]
+
+# =========================================================
+# REMOVE UNWANTED HTML ARTIFACTS 
+# =========================================================
+
+def remove_html_artifacts(text: str) -> str:
+    """Remove malformed HTML/entity artifacts from the dataset."""
+
+    text = re.sub(
+        r"&\s*lt\s*;?",
+        " ",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    text = re.sub(
+        r"&\s*gt\s*;?",
+        " ",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    # Remove standalone malformed HTML entity remnants.
+    text = re.sub(
+        r"\b(?:lt|gt)\b",
+        " ",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    return text

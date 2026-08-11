@@ -5,6 +5,7 @@ import re
 from .preprocessing import (
     validate_text,
     normalize_unicode,
+    remove_html_artifacts, 
     handle_redacted_values,
     remove_html,
     decode_html_entities,
@@ -94,7 +95,7 @@ class TextPreprocessingPipeline:
         }
 
         # =================================================
-        # 1. VALIDATION
+        # VALIDATION
         # =================================================
 
         text = validate_text(text)
@@ -109,7 +110,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 2. UNICODE NORMALIZATION
+        # UNICODE NORMALIZATION
         # =================================================
 
         text = normalize_unicode(text)
@@ -124,7 +125,22 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 3. HTML ENTITIES
+        # HTML ARTIFACTS
+        # =================================================
+
+        text = remove_html_artifacts(text)
+
+        stages["html_artifacts_removed"] = text
+
+        if self._is_empty(text):
+            return self._empty_result(
+                "empty_after_html_artifact_removal",
+                stages,
+                extracted_info,
+            )
+
+        # =================================================
+        # HTML ENTITIES
         # =================================================
 
         if any(
@@ -138,18 +154,17 @@ class TextPreprocessingPipeline:
             )
         ):
             text = decode_html_entities(text)
-
             stages["html_entities_decoded"] = text
 
         if self._is_empty(text):
             return self._empty_result(
-                "empty_after_html_entity_decoding",
+                "empty_after_html_entity_decoding and removing artifacts",
                 stages,
                 extracted_info,
             )
 
         # =================================================
-        # 4. HTML TAGS
+        # HTML TAGS
         # =================================================
 
         if re.search(
@@ -168,7 +183,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 5. REDACTED VALUES
+        # REDACTED VALUES
         # =================================================
 
         if re.search(
@@ -188,7 +203,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 6. MONEY
+        # MONEY
         # =================================================
 
         text, money_values = extract_money(text)
@@ -205,7 +220,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 7. DATES
+        # DATES
         # =================================================
 
         text, dates = extract_dates(text)
@@ -222,7 +237,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 8. URLS + EMAILS
+        # URLS + EMAILS
         # =================================================
 
         (
@@ -248,7 +263,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 9. PHONE NUMBERS
+        # PHONE NUMBERS
         # =================================================
 
         text, phone_numbers = extract_phone_numbers(text)
@@ -265,7 +280,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 10. EMOJIS
+        # EMOJIS
         # =================================================
 
         if any(
@@ -284,7 +299,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 11. CONTRACTIONS
+        # CONTRACTIONS
         # =================================================
 
         if re.search(
@@ -304,7 +319,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 12. POSSESSIVES
+        # POSSESSIVES
         # =================================================
 
         if re.search(
@@ -324,7 +339,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 13. LOWERCASE
+        # LOWERCASE
         # =================================================
 
         text = normalize_case(text)
@@ -332,7 +347,7 @@ class TextPreprocessingPipeline:
         stages["lowercase"] = text
 
         # =================================================
-        # 14. REPEATED CHARACTERS
+        # REPEATED CHARACTERS
         # =================================================
 
         if re.search(
@@ -351,7 +366,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 15. PUNCTUATION
+        # PUNCTUATION
         # =================================================
 
         text = normalize_punctuation(text)
@@ -366,7 +381,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 16. WHITESPACE
+        # WHITESPACE
         # =================================================
 
         text = normalize_whitespace(text)
@@ -381,7 +396,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 17. TOKENIZATION
+        # TOKENIZATION
         # =================================================
 
         tokens = tokenize(text)
@@ -396,7 +411,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 18. SINGLE CHARACTER NOISE
+        # SINGLE CHARACTER NOISE
         # =================================================
 
         tokens = remove_single_character_noise(tokens)
@@ -411,7 +426,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 19. STOPWORDS
+        # STOPWORDS
         # =================================================
 
         tokens = remove_stopwords(tokens)
@@ -426,7 +441,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 20. BASIC LEMMATIZATION
+        # BASIC LEMMATIZATION
         # =================================================
 
         tokens = lemmatize_tokens(tokens)
@@ -441,7 +456,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 21. FINAL TEXT
+        # FINAL TEXT
         # =================================================
 
         processed_text = " ".join(tokens)
@@ -454,7 +469,7 @@ class TextPreprocessingPipeline:
             )
 
         # =================================================
-        # 22. FINAL RESULT
+        # FINAL RESULT
         # =================================================
 
         result = {
