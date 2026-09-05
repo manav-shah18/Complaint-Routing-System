@@ -74,6 +74,7 @@ def main():
     # -----------------------------------------------------
 
     processed_texts = []
+    clean_texts = []
     statuses = []
 
     extracted_money = []
@@ -100,6 +101,10 @@ def main():
 
         processed_texts.append(
             result["processed_text"]
+        )
+
+        clean_texts.append(
+            result["clean_text"]
         )
 
         statuses.append(
@@ -142,6 +147,7 @@ def main():
     # ADD RESULTS TO DATAFRAME
     # =====================================================
 
+    df["clean_text"] = clean_texts
     df["processed_text"] = processed_texts
 
     df["preprocessing_status"] = statuses
