@@ -68,6 +68,7 @@ class TextPreprocessingPipeline:
             "original": stages.get("original", ""),
             "stages": stages,
             "extracted_info": extracted_info,
+            "clean_text": "",
             "tokens": [],
             "processed_text": "",
         }
@@ -472,10 +473,12 @@ class TextPreprocessingPipeline:
         # FINAL RESULT
         # =================================================
 
+        clean_text = " ".join(stages.get("single_character_noise_removed", stages.get("tokenized", [])))
         result = {
             "status": "success",
             "original": stages["original"],
             "extracted_info": extracted_info,
+            "clean_text": clean_text,
             "tokens": tokens,
             "processed_text": processed_text,
         }
