@@ -5,7 +5,7 @@ A NLP and Deep Learning pipeline that classifies customer complaints by category
 
 ## NLP Topics Covered (checklist — update status as work lands)
 - [x] Text Preprocessing & Tokenization — docs/preprocessing.md
-- [ ] POS Tagging — docs/pos_tagging.md
+- [x] POS Tagging — docs/pos_tagging.md
 - [ ] NER — docs/ner.md
 - [ ] Information Extraction — docs/information_extraction.md
 - [ ] Semantic Analysis — docs/semantic_analysis.md
@@ -40,7 +40,7 @@ A NLP and Deep Learning pipeline that classifies customer complaints by category
 |---|---|---|
 | Data Collection & EDA | Complete | docs/data_collection_and_eda.md |
 | Preprocessing | Complete | docs/preprocessing.md |
-| POS Tagging | Not Started | docs/pos_tagging.md |
+| POS Tagging | Complete | docs/pos_tagging.md |
 | NER | Not Started | docs/ner.md |
 | Information Extraction | Not Started | docs/information_extraction.md |
 | Semantic Analysis | Not Started | docs/semantic_analysis.md |
@@ -62,4 +62,5 @@ Cross-cutting decisions that don't belong to one phase live in `docs/shared_deci
 - Keep each docs/*.md file scoped to its own phase — don't duplicate content that belongs in another phase's file; link to it instead. Anything that spans phases goes in docs/shared_decisions.md, not repeated in each file.
 
 ## Root Changelog (major milestones only — one line each, most recent first)
+- 2026-09-05 — POS Tagging implementation complete
 - 2026-09-05 — EDA + preprocessing pipeline complete

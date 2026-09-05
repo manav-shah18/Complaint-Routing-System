@@ -35,6 +35,7 @@ The preprocessing phase is built around a robust, reusable pipeline designed for
   - Saves the final enriched dataset to `datasets/processed/Consumer_Complaints_preprocessed.csv`.
 
 ## Key Decisions & Rationale
+- **Intermediate Stage Preservation**: See `docs/shared_decisions.md`. The pipeline saves `clean_text` to support context-aware NLP tasks that require stopwords and grammatical structure.
 - **Preserving Negations**: Crucial terms like "not", "never", and "without" are explicitly excluded from the stopword list. This is critical for sentiment and urgency detection in a complaint context (e.g., "did not receive refund" vs "receive refund").
 - **Extraction over Deletion**: Dates, money, and PII are extracted and stored as separate columns rather than simply deleted. This preserves the information for potential rule-based routing or urgency scoring later in the pipeline.
 - **Fail-fast Pipeline Design**: The pipeline checks if the string is empty (`_is_empty()`) after nearly every major transformation step. If the text becomes empty (e.g., it was entirely an HTML tag or redactions), it immediately halts and tags the exact failure stage (e.g., `empty_after_redaction_removal`), saving processing time and aiding data quality audits.
@@ -48,4 +49,5 @@ The preprocessing phase is built around a robust, reusable pipeline designed for
 - None.
 
 ## Changelog
+- 2026-09-05 — Refactored return shape to include and save `clean_text` for downstream POS tagging and NLP tasks.
 - 2026-09-05 — Preprocessing pipeline, text cleaning, and dataset processing script implemented.
