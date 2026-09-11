@@ -96,3 +96,6 @@ venv.bak/
 .vscode/
 .idea/
 
+# Large processed datasets — too big for GitHub, share directly instead
+datasets/processed/Consumer_Complaints_nlp_final.csv
+

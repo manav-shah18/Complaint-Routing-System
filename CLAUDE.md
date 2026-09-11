@@ -6,9 +6,9 @@ A NLP and Deep Learning pipeline that classifies customer complaints by category
 ## NLP Topics Covered (checklist — update status as work lands)
 - [x] Text Preprocessing & Tokenization — docs/preprocessing.md
 - [x] POS Tagging — docs/pos_tagging.md
-- [ ] NER — docs/ner.md
-- [ ] Information Extraction — docs/information_extraction.md
-- [ ] Semantic Analysis — docs/semantic_analysis.md
+- [x] NER — docs/ner.md
+- [x] Information Extraction — docs/information_extraction.md
+- [x] Semantic Analysis — docs/semantic_analysis.md
 - [ ] Text Classification — docs/model_architecture.md
 
 ## Deep Learning Topics Covered (checklist)
@@ -25,6 +25,7 @@ A NLP and Deep Learning pipeline that classifies customer complaints by category
 - emoji==2.15.0
 - nltk==3.9.2
 - pandas==2.3.3
+- spacy (en_core_web_md)
 
 ## Folder Map
 - backend/   — API layer, never predicts, never trains
@@ -41,9 +42,9 @@ A NLP and Deep Learning pipeline that classifies customer complaints by category
 | Data Collection & EDA | Complete | docs/data_collection_and_eda.md |
 | Preprocessing | Complete | docs/preprocessing.md |
 | POS Tagging | Complete | docs/pos_tagging.md |
-| NER | Not Started | docs/ner.md |
-| Information Extraction | Not Started | docs/information_extraction.md |
-| Semantic Analysis | Not Started | docs/semantic_analysis.md |
+| NER | Complete | docs/ner.md |
+| Information Extraction | Complete | docs/information_extraction.md |
+| Semantic Analysis | Complete | docs/semantic_analysis.md |
 | Word Embeddings | Not Started | docs/word_embeddings.md |
 | Model Architecture | Not Started | docs/model_architecture.md |
 | Training & Optimization | Not Started | docs/training_and_optimization.md |
@@ -62,5 +63,6 @@ Cross-cutting decisions that don't belong to one phase live in `docs/shared_deci
 - Keep each docs/*.md file scoped to its own phase — don't duplicate content that belongs in another phase's file; link to it instead. Anything that spans phases goes in docs/shared_decisions.md, not repeated in each file.
 
 ## Root Changelog (major milestones only — one line each, most recent first)
+- 2026-09-11 — NER, Information Extraction, and Semantic Analysis phases complete. Final handoff dataset (`datasets/processed/Consumer_Complaints_nlp_final.csv`, 199,950 rows) generated for ML training. `NLPPipeline` (nlp/pipeline.py) integration bug fixed jointly with Nidhi — see docs/shared_decisions.md.
 - 2026-09-05 — POS Tagging implementation complete
 - 2026-09-05 — EDA + preprocessing pipeline complete
