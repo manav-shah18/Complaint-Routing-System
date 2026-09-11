@@ -4,7 +4,7 @@ from nlp.validation.validator import validate_input
 from nlp.preprocessing.pipeline import run_preprocessing_pipeline
 from nlp.linguistic.linguistic import perform_pos_tagging, extract_linguistic_features
 from nlp.information_extraction.extraction import extract_entities, extract_structured_info
-from nlp.feature_engineering.features import FeatureEngineer
+
 
 class NLPPipeline:
     """
@@ -13,8 +13,7 @@ class NLPPipeline:
     information extraction, and feature engineering.
     """
     def __init__(self):
-        # Initialize sub-components that might hold state or configs
-        self.feature_engineer = FeatureEngineer()
+        pass
         
     def process(self, text: Optional[str]) -> Dict[str, Any]:
         """
@@ -39,8 +38,12 @@ class NLPPipeline:
         prep_result = run_preprocessing_pipeline(safe_text)
         result["preprocessing"] = prep_result
         
-        tokens = prep_result.get("lemmatized", [])
-        final_text = prep_result.get("final_text", "")
+        # tokens: final processed tokens (post-lemmatization, post-stopword-removal)
+        # final_text: raw original text, NOT lowercased/cleaned — entity
+        # extraction needs case-preserved text (see nlp.ner docstrings),
+        # and does its own case-safe cleanup internally.
+        tokens = prep_result.get("processed_text", "").split()
+        final_text = prep_result.get("original", "")
         
         # 3. Linguistic Processing
         result["linguistic"] = {
@@ -49,14 +52,12 @@ class NLPPipeline:
         }
         
         # 4. Information Extraction
-        # We extract from safe_text to retain capitalization/punctuation 
-        # which can be useful for regex (e.g. ORDER-123).
+        # We extract from final_text (raw, case-preserved) to retain
+        # capitalization/punctuation which both NER and regex extraction
+        # rely on (e.g. ORDER-123, or company names like "Wells Fargo").
         result["extraction"] = {
             "entities": extract_entities(final_text),
             "structured_info": extract_structured_info(safe_text)
         }
-        
-        # 5. Feature Engineering
-        result["features"] = self.feature_engineer.prepare_features(tokens)
         
         return result

@@ -3,3 +3,4 @@ contractions==0.1.73
 emoji==2.15.0
 nltk==3.9.2
 pandas==2.3.3
+everytime if you want to use virtual enviorment just type this in terminal " .\.venv\Scripts\Activate.ps1"

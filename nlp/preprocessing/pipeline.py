@@ -489,3 +489,13 @@ class TextPreprocessingPipeline:
             result["stages"] = stages
 
         return result
+# =========================================================
+# CONVENIENCE WRAPPER
+# =========================================================
+def run_preprocessing_pipeline(text: str | None) -> dict:
+    """
+    Convenience function wrapping TextPreprocessingPipeline for callers
+    that want a simple function interface instead of instantiating the
+    class directly.
+    """
+    return TextPreprocessingPipeline().process(text)

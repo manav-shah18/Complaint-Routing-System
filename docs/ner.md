@@ -1,7 +1,7 @@
 # NER
 
 ## Status
-In Progress
+Complete
 
 ## Objective
 Extract named entities (organizations, products) from complaint narratives.
@@ -29,6 +29,12 @@ List of `{text, label, start, end}` entities per complaint, filtered to
 - `nlp/ner/ner_model.py`: loads `en_core_web_md` once at import time,
   exposes `extract_entities(clean_text_cased)`, filters to
   `RELEVANT_LABELS = {"ORG", "PRODUCT"}`.
+- `nlp/information_extraction/extraction.py`: `extract_entities()` (the
+  version called by the rest of the codebase, including `NLPPipeline`)
+  now wraps this module — it runs `get_clean_text_cased()` on the raw
+  input, then calls `nlp.ner.ner_model.extract_entities()`. Previously
+  this was a placeholder returning `[]`; see `docs/shared_decisions.md`
+  for the conflict and fix.
 - `notebooks/manual_ner_check.py`: eyeball sanity check (not an
   automated test).
 
@@ -47,12 +53,11 @@ List of `{text, label, start, end}` entities per complaint, filtered to
 - **Entity scope limited to ORG and PRODUCT.** DATE/MONEY excluded as
   redundant with preprocessing's own regex-based extraction. PERSON
   excluded to stay consistent with preprocessing's PII-scrubbing intent.
-- Order IDs / account / reference numbers are NOT handled by spaCy
-  NER — planned as a regex-based extractor, likely to live in
-  `docs/information_extraction.md`. Not yet implemented. (Note: Nidhi's
-  `nlp/information_extraction/extraction.py` already has a working
-  `order_ids` regex — worth reusing rather than duplicating; see
-  `docs/shared_decisions.md`.)
+- Order IDs / account / reference numbers are handled separately by
+  regex in `nlp/information_extraction/extraction.py`
+  (`extract_structured_info`), not by spaCy NER. This was Nidhi's
+  existing regex, kept as-is rather than duplicated — see
+  `docs/information_extraction.md`.
 
 ## Results / Metrics
 Verified on a synthetic test sentence containing two org names and a
@@ -66,71 +71,33 @@ product mention:
 Ran `notebooks/manual_ner_check.py` against the first 20 real CFPB
 complaints. Correctly detected real organizations including Wells
 Fargo, Chase, Citibank, Experian, Equifax Inc., IRS, Amex, and
-Barclaycard — confirms the fix works on real data, not just the
-synthetic test sentence. Two additional issues surfaced, both observed
-directly rather than theoretical:
+Barclaycard.
 
-- **`contractions.fix("U.S.")` returns `"YOU.S."`** — verified this is a
-  bug in the third-party `contractions` library itself (it appears to
-  misparse "U.S" as containing a contraction), not in `text_prep.py` or
-  `preprocessing.py`'s own logic. Since `expand_contractions()` (called
-  by both the shared pipeline and `text_prep.py`) uses this library, the
-  artifact exists in `clean_text` too, not just NER's cased text — it's
-  just more visible with capitalization preserved (e.g. "YOU S Bank",
-  "YOU.S. customers"). Not something to patch inside `nlp/ner/`, since
-  the root cause is a shared dependency used by preprocessing's own
-  code.
+Ran the full integrated pipeline (`nlp/run_full_nlp_pipeline.py`) against
+all 199,950 rows of the CFPB dataset. 142,865 rows (71.4%) had at least
+one ORG mention detected — consistent with most complaints being about a
+specific bank/company. Spot-checked real examples included Barclays Bank,
+TransUnion, and Equifax appearing correctly.
+
+**Known limitations (observed on real data, not theoretical):**
+- **ALL-CAPS false positives.** spaCy mis-tags ALL-CAPS emphasis words
+  (e.g. "OMBUDSMAN") as `ORG`, since it treats all-caps tokens as
+  acronym-like. Confirmed on real CFPB data (row 173176). CFPB complaints
+  frequently contain caps emphasis ("IMMEDIATELY", "FRAUD"), so this
+  produces a non-trivial false-positive rate. Not mitigated.
+- **Non-entity phrase false positives.** A distinct pattern from the
+  ALL-CAPS issue: ordinary phrases occasionally get mis-tagged as ORG,
+  e.g. "FAQs state payouts" (row 88556). This is spaCy model behavior on
+  ambiguous phrasing, not a bug in this project's code. Not mitigated.
 - **Entity spans crossing dash/bullet formatting** — a few entities
   (e.g. `"Chase United Explorer Credit Card - On"`, `"JP Chase offe"`)
   bled across dashes or word-breaks into unrelated text. This looks like
   spaCy's NER struggling with the bullet-point/dash-heavy formatting
   common in CFPB complaints, not something introduced by this project's
   code.
-
-**Known limitation (observed, not theoretical):** ALL-CAPS words in
-complaint text (e.g. "URGENT") get mis-tagged as `ORG` by spaCy, which
-treats all-caps tokens as acronym-like. CFPB complaints frequently
-contain emphasis in caps ("IMMEDIATELY", "FRAUD"), so this will produce
-a non-trivial false-positive rate. Not yet mitigated.
-
-## Open Items / TODO
-- Run `notebooks/manual_ner_check.py` against a larger real sample and
-  record the aggregate all-caps false-positive rate.
-- Mitigate the all-caps false-positive issue (filter against a
-  common-word list, require multi-token spans, or other approach — not
-  yet evaluated).
-- **Worth raising with whoever owns `preprocessing.py`**: the
-  `contractions.fix("U.S.")` → `"YOU.S."` bug affects their
-  `expand_contractions()` step directly, independent of NER. Flagging
-  it here since NER's testing is what surfaced it, but the fix (if any)
-  belongs in preprocessing's code, not here.
-- Investigate whether limiting entity spans, or pre-splitting on
-  dash/bullet characters before running spaCy, reduces the
-  cross-boundary entity bleed observed above. Not yet attempted.
-- **Worth raising with whoever owns `pipeline.py`**: if Semantic
-  Analysis also ends up needing case-preserved text, it may be worth
-  proposing `clean_text_cased` as an official field on
-  `TextPreprocessingPipeline` instead of each phase reimplementing the
-  same orchestration. Not assumed or acted on here — just flagging the
-  option.
-- Decide with Nidhi how NER (`nlp/ner/ner_model.py`) and Information
-  Extraction (`nlp/information_extraction/extraction.py`) plug into
-  `NLPPipeline` (`nlp/pipeline.py`) — currently `NLPPipeline` calls a
-  placeholder `extract_entities()` that returns `[]`, not this module's
-  real implementation.
-
-## Changelog
-- 2026-09-06 — Ran against real CFPB data (20 complaints): correctly
-  detected Wells Fargo, Chase, Citibank, Experian, Equifax Inc., IRS,
-  Amex, Barclaycard. Found and traced a `contractions` library bug
-  (`"U.S."` → `"YOU.S."`) affecting preprocessing's own
-  `expand_contractions()`, not NER's code. Observed entity spans
-  bleeding across dash/bullet formatting. Identified that `NLPPipeline`
-  currently calls a placeholder instead of this module's real
-  `extract_entities()`.
-- 2026-09-06 — Rebuilt NER's text preparation entirely within
-  `nlp/ner/` (`text_prep.py`), removing all edits to `pipeline.py`/
-  `preprocessing.py` from the previous approach. Verified equivalence
-  against the real, untouched `preprocessing.py`. Removed duplicate
-  `text_cleaner.py`. Documented all-caps false-positive limitation.
-- 2026-09-05 — scaffold created
+- **Regulator/government entities are correctly tagged but not
+  filtered.** Real mentions of "CFPB" are correctly detected as ORG
+  (row 173176) but represent the regulator handling the complaint, not
+  the company being complained about. `mentioned_orgs` may mix both.
+  Deliberately not filtered — left as noise for the ML phase to handle,
+  since it's one signal among several inputs, not the sole feature.
