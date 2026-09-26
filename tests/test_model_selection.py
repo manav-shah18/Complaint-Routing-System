@@ -13,7 +13,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from nlp.training.select_production_model import find_tied_single_model
+from server.nlp.training.select_production_model import find_tied_single_model, urgency_at_saved_checkpoint
 
 TOL = 0.005
 
@@ -21,6 +21,62 @@ TOL = 0.005
 def run(name, dept, urgency=None):
     return {"run_name": name, "val_dept_macro_f1": dept, "val_urgency_macro_f1": urgency,
             "model_type": "gru", "multi_task": urgency is not None, "optimizer": "adam"}
+
+
+def epoch(dept, urgency):
+    return {"val_dept_macro_f1": str(dept), "val_urgency_macro_f1": str(urgency)}
+
+
+# ------------------------------------------------- urgency_at_saved_checkpoint
+
+def test_urgency_is_read_from_the_departments_best_epoch_not_the_overall_best():
+    """
+    The real bug: train.py only saves a checkpoint when department improves,
+    so the file on disk is frozen at whichever epoch that was. Urgency is a
+    second head sharing those same weights - its score has to come from that
+    SAME epoch, not from whatever epoch happened to score best on urgency.
+    """
+    rows = [
+        epoch(dept=0.70, urgency=0.60),
+        epoch(dept=0.80, urgency=0.65),  # <- department peaks here; checkpoint saved
+        epoch(dept=0.75, urgency=0.95),  # urgency's best epoch, but NOT what's on disk
+    ]
+    assert urgency_at_saved_checkpoint(rows) == 0.65
+
+
+def test_ties_on_department_keep_the_first_epoch():
+    """
+    train.py's save condition is `>`, strictly greater - a later epoch that
+    only TIES the running best does not trigger a new save, so the checkpoint
+    on disk is still the earlier epoch.
+    """
+    rows = [
+        epoch(dept=0.80, urgency=0.50),  # checkpoint saved here
+        epoch(dept=0.80, urgency=0.99),  # ties, does not overwrite the checkpoint
+    ]
+    assert urgency_at_saved_checkpoint(rows) == 0.50
+
+
+def test_single_task_runs_have_no_urgency_to_report():
+    rows = [{"val_dept_macro_f1": "0.80", "val_urgency_macro_f1": ""},
+            {"val_dept_macro_f1": "0.82", "val_urgency_macro_f1": ""}]
+    assert urgency_at_saved_checkpoint(rows) is None
+
+
+def test_matches_the_real_project_regression():
+    """
+    The actual numbers this bug produced in production: reading the best
+    urgency over all epochs reported 0.8934 for the served model, but the
+    checkpoint frozen on disk (saved at the department-best epoch) was really
+    at 0.8827 - a 0.0107 overstatement that fed directly into the tie-break.
+    """
+    rows = [
+        epoch(dept=0.8050, urgency=0.8511),
+        epoch(dept=0.8100, urgency=0.8600),
+        epoch(dept=0.8164, urgency=0.8827),  # department's best epoch -> checkpoint saved
+        epoch(dept=0.8130, urgency=0.8934),  # urgency's best epoch, but checkpoint is frozen above
+    ]
+    assert urgency_at_saved_checkpoint(rows) == 0.8827
 
 
 def test_a_tied_single_model_is_preferred_over_a_composite():
@@ -96,7 +152,7 @@ def test_interrupted_runs_are_not_selectable(tmp_path, monkeypatch, capsys):
     """
     import csv as csv_module
 
-    from nlp.training import select_production_model as sel
+    from server.nlp.training import select_production_model as sel
 
     monkeypatch.setattr(sel, "SAVED_MODELS_DIR", str(tmp_path))
 
@@ -124,7 +180,7 @@ def test_search_trial_checkpoints_are_not_selectable(tmp_path, monkeypatch):
     """Search trials train at a reduced epoch budget; they must not be served."""
     import csv as csv_module
 
-    from nlp.training import select_production_model as sel
+    from server.nlp.training import select_production_model as sel
 
     monkeypatch.setattr(sel, "SAVED_MODELS_DIR", str(tmp_path))
 

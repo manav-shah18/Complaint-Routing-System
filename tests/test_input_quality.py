@@ -10,12 +10,13 @@ Regression origin: "afhsvbuccnaoicnqd i need money" was routed to
 import json
 import os
 import pathlib
+import time
 
 import pytest
 
-from nlp.prediction import quality
+from server.nlp.prediction import quality
 
-from nlp.prediction.quality import (
+from server.nlp.prediction.quality import (
     DEFAULT_MIN_CONFIDENCE,
     MAX_OOV_RATIO,
     MIN_USABLE_TOKENS,
@@ -155,22 +156,46 @@ def test_calibration_without_a_gate_block_falls_back(tmp_path):
 
 
 def test_recalibration_is_picked_up_without_a_restart(tmp_path):
-    """The cache is keyed on mtime, so a new calibration takes effect."""
+    """
+    load_gate_settings() is deliberately uncached (see its docstring): an
+    earlier mtime-keyed cache made this order-dependent in the full suite and,
+    worse, could hide a real recalibration - two ordinary writes in this very
+    test landed on an identical filesystem mtime often enough to make the old
+    cache miss the change outright. Reading fresh removes the whole question.
+    """
     path = write_calibration(tmp_path, {"min_confidence": 0.40, "derived": True})
     assert quality.load_gate_settings(path)["min_confidence"] == 0.40
 
-    os.utime(path, (0, 0))  # force a different mtime
     pathlib.Path(path).write_text(
         json.dumps({"gate": {"min_confidence": 0.60, "derived": True}}), encoding="utf-8")
-    os.utime(path, None)
     assert quality.load_gate_settings(path)["min_confidence"] == 0.60
+
+
+def test_different_paths_are_never_confused_with_each_other(tmp_path):
+    """
+    Regression: a previous cache was keyed on mtime alone, so two different
+    calibration files that happened to share a filesystem mtime would silently
+    serve each other's settings. Force that collision directly.
+    """
+    path_a = write_calibration(tmp_path, {"min_confidence": 0.10, "derived": True})
+    path_b = str(tmp_path / "other" / "calibration.json")
+    os.makedirs(os.path.dirname(path_b), exist_ok=True)
+    with open(path_b, "w", encoding="utf-8") as f:
+        json.dump({"gate": {"min_confidence": 0.99, "derived": True}}, f)
+
+    same_time = time.time()
+    os.utime(path_a, (same_time, same_time))
+    os.utime(path_b, (same_time, same_time))
+    assert os.path.getmtime(path_a) == os.path.getmtime(path_b)  # the collision is real
+
+    assert quality.load_gate_settings(path_a)["min_confidence"] == 0.10
+    assert quality.load_gate_settings(path_b)["min_confidence"] == 0.99
 
 
 def test_measured_threshold_is_reported_in_the_signals(tmp_path, monkeypatch):
     monkeypatch.setattr(quality, "CALIBRATION_PATH",
                         write_calibration(tmp_path, {"min_confidence": 0.63, "derived": True,
                                                      "accuracy_below": 0.48}))
-    monkeypatch.setattr(quality, "_gate_cache", (None, None))
 
     result = assess_input_quality(GOOD_TOKENS, VOCAB, confidence=0.55)
     assert result["routing_status"] == STATUS_NEEDS_REVIEW

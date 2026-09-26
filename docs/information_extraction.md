@@ -24,17 +24,17 @@ Per-complaint flat feature dict / columns:
 - `has_urgency_keyword`, `urgency_keyword_count`, `matched_urgency_keywords`
 
 ## Implementation Summary
-- `nlp/information_extraction/extraction.py`:
+- `server/nlp/information_extraction/extraction.py`:
   - `extract_entities(text)` — was a placeholder returning `[]`; now
-    wraps NER (`nlp.ner.text_prep.get_clean_text_cased` +
-    `nlp.ner.ner_model.extract_entities`). See `docs/ner.md` and
+    wraps NER (`server.nlp.ner.text_prep.get_clean_text_cased` +
+    `server.nlp.ner.ner_model.extract_entities`). See `docs/ner.md` and
     `docs/shared_decisions.md` for the conflict this replaced.
   - `extract_structured_info(text)` — trimmed to return only
     `order_ids` (regex: `\b(?:order|id)[\s\-:]*#?\d+\b`). Money/date
     extraction removed from here since `preprocessing.py` already
     extracts both with more targeted regex from the raw text —
     duplicating them here was redundant.
-- `nlp/information_extraction/features.py` (new file, this phase):
+- `server/nlp/information_extraction/features.py` (new file, this phase):
   - `extract_entity_features(raw_text)` — flattens NER output into
     `has_org_mention`, `org_count`, `mentioned_orgs`.
   - `extract_order_id_features(raw_text)` — flattens order ID regex
@@ -46,7 +46,7 @@ Per-complaint flat feature dict / columns:
     model.
   - `build_feature_row(raw_text, clean_text)` — combines all three into
     one flat dict per complaint.
-- `nlp/run_full_nlp_pipeline.py` — batch script that runs this (plus
+- `server/nlp/run_full_nlp_pipeline.py` — batch script that runs this (plus
   NER and Semantic Analysis) across the full dataset. See
   `docs/semantic_analysis.md` for the combined batch design.
 
@@ -57,7 +57,7 @@ Per-complaint flat feature dict / columns:
   the BiLSTM/BiGRU will learn richer contextual urgency cues from the
   text itself.
 - **New file (`features.py`) instead of reusing
-  `nlp/feature_engineering/features.py`.** That file belongs to the ML
+  `server/nlp/feature_engineering/features.py`.** That file belongs to the ML
   training phase (Manav/Vishakha) — it implements `FeatureEngineer`
   (vocab building, integer sequence conversion, padding for the model's
   embedding layer), which is a different concern entirely from IE's
@@ -65,8 +65,8 @@ Per-complaint flat feature dict / columns:
   new code, per the "never edit another phase's files" convention.
   Having two files both named `features.py` in different folders is not
   a conflict — Python resolves them via their full module path
-  (`nlp.feature_engineering.features` vs.
-  `nlp.information_extraction.features`).
+  (`server.nlp.feature_engineering.features` vs.
+  `server.nlp.information_extraction.features`).
 - **Money/date extraction removed from `extract_structured_info`.**
   Preprocessing already extracts both with more targeted regex from raw
   text; keeping them here was pure duplication.
@@ -79,13 +79,15 @@ Verified on a synthetic test sentence combining an org, order ID, and
 urgency keywords — all three feature groups fired correctly together.
 
 Verified against real CFPB data (5-row sample via
-`nlp/information_extraction/test_real_data.py`): entity and urgency
+`notebooks/legacy_checks/information_extraction_test_real_data.py`, moved out
+of `server/nlp/` during the 2026-09-27 architecture cleanup — it was a one-off
+manual check, never imported by production code): entity and urgency
 features matched expectations; order ID correctly returned `False`/`0`
 on all sampled rows (no order-ID-style references present in those
 complaints).
 
 Ran across the full dataset (199,950 rows) via
-`nlp/run_full_nlp_pipeline.py`:
+`server/nlp/run_full_nlp_pipeline.py`:
 - `has_order_id`: **15 rows** — low, but expected. "Order ID" is a
   retail/e-commerce concept; most CFPB complaints concern loans, credit
   reports, or debt collection, where this phrasing rarely appears. Not a

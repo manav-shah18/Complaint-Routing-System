@@ -16,12 +16,12 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from nlp.labels import taxonomy
+from server.nlp.labels import taxonomy
 
 TRAIN_CSV = os.path.join("datasets", "train", "complaints_train.csv")
 requires_splits = pytest.mark.skipif(
     not os.path.exists(TRAIN_CSV),
-    reason="No train split - run nlp.training.prepare_data first.",
+    reason="No train split - run server.nlp.training.prepare_data first.",
 )
 
 
@@ -34,7 +34,7 @@ class FakeDataset:
 
 
 def test_sampler_weights_are_inversely_proportional_to_class_size():
-    from nlp.training.train import build_sampler
+    from server.nlp.training.train import build_sampler
 
     common, rare = taxonomy.DEPARTMENTS[0], taxonomy.DEPARTMENTS[1]
     departments = [common] * 90 + [rare] * 10
@@ -46,7 +46,7 @@ def test_sampler_weights_are_inversely_proportional_to_class_size():
 
 
 def test_sampler_draws_the_rare_class_far_more_often_than_its_share():
-    from nlp.training.train import build_sampler
+    from server.nlp.training.train import build_sampler
 
     common, rare = taxonomy.DEPARTMENTS[0], taxonomy.DEPARTMENTS[1]
     departments = [common] * 950 + [rare] * 50      # rare class is 5% of rows
@@ -62,7 +62,7 @@ def test_sampler_draws_the_rare_class_far_more_often_than_its_share():
 
 def test_sampler_draws_the_same_number_of_rows_as_the_dataset():
     """An epoch must stay the same length, or timings stop being comparable."""
-    from nlp.training.train import build_sampler
+    from server.nlp.training.train import build_sampler
 
     departments = [taxonomy.DEPARTMENTS[0]] * 80 + [taxonomy.DEPARTMENTS[1]] * 20
     sampler = build_sampler(FakeDataset(departments))
@@ -71,7 +71,7 @@ def test_sampler_draws_the_same_number_of_rows_as_the_dataset():
 
 
 def test_sampler_replaces_so_rare_rows_can_repeat():
-    from nlp.training.train import build_sampler
+    from server.nlp.training.train import build_sampler
 
     sampler = build_sampler(FakeDataset([taxonomy.DEPARTMENTS[0]] * 99 + [taxonomy.DEPARTMENTS[1]]))
     assert sampler.replacement is True
@@ -79,7 +79,7 @@ def test_sampler_replaces_so_rare_rows_can_repeat():
 
 def test_class_weights_can_be_switched_off():
     """`--no-class-weights` must reach the loss, not be silently ignored."""
-    from nlp.training.losses import MultiTaskLoss
+    from server.nlp.training.losses import MultiTaskLoss
 
     unweighted = MultiTaskLoss(department_class_weights=None, urgency_class_weights=None)
     assert unweighted.department_loss.weight is None
@@ -92,7 +92,7 @@ def test_class_weights_can_be_switched_off():
 
 def test_loss_weights_can_be_overridden_per_run():
     """The hyperparameter search varies w_dept, so it must be settable."""
-    from nlp.training.losses import MultiTaskLoss
+    from server.nlp.training.losses import MultiTaskLoss
 
     loss = MultiTaskLoss(w_dept=0.8, w_urgency=0.2)
     assert loss.w_dept == 0.8
@@ -111,7 +111,7 @@ def test_the_real_train_split_is_imbalanced_as_documented():
 
 @requires_splits
 def test_oversampling_balances_the_real_train_split():
-    from nlp.training.train import build_dataloaders
+    from server.nlp.training.train import build_dataloaders
 
     train_loader, _ = build_dataloaders("gru", batch_size=256, dynamic_padding=True, oversample=True)
 

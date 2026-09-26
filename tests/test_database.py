@@ -1,19 +1,24 @@
 """
-Tests for the SQLite persistence layer. Each test gets its own throwaway
-database file via the tmp_path fixture, so tests never touch the real
-database/complaints.db.
+Tests for the MongoDB persistence layer. Each test gets its own throwaway
+database, named from the tmp_path fixture, so tests never touch the real
+complaint_routing database - and each one is dropped again on teardown, so
+running the suite repeatedly does not pile up stray databases in MongoDB
+(exactly what happened before this fixture had a teardown: 247 of them
+accumulated during this session's testing, visible - and confusing - in
+MongoDB Compass until cleaned up by hand).
 """
 
 import pytest
 
-from database import db
+from server.database import db
 
 
 @pytest.fixture
 def db_path(tmp_path):
     path = str(tmp_path / "test_complaints.db")
     db.init_db(path)
-    return path
+    yield path
+    db.get_client().drop_database(db._resolve(path))
 
 
 def sample_prediction(text="The bank charged me twice for the same payment."):

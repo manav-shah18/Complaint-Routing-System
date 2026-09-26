@@ -12,13 +12,13 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.main import app
-from database import db
+from server.backend.main import app
+from server.database import db
 
-MODEL_AVAILABLE = bool(glob.glob(os.path.join("nlp", "saved_models", "*_best.pt")))
+MODEL_AVAILABLE = bool(glob.glob(os.path.join("server", "nlp", "saved_models", "*_best.pt")))
 requires_model = pytest.mark.skipif(
     not MODEL_AVAILABLE,
-    reason="No trained checkpoint in nlp/saved_models/ — run nlp.training.train first.",
+    reason="No trained checkpoint in nlp/saved_models/ — run server.nlp.training.train first.",
 )
 
 SAMPLE = (
@@ -35,16 +35,19 @@ def client():
 
 @pytest.fixture(autouse=True)
 def isolated_database(tmp_path, monkeypatch):
-    """Point the API's database at a temp file so tests never write real history."""
-    monkeypatch.setattr(db, "DEFAULT_DB_PATH", str(tmp_path / "api_test.db"))
-    db.init_db(str(tmp_path / "api_test.db"))
+    """Point the API's database at a throwaway one so tests never write real history."""
+    path = str(tmp_path / "api_test.db")
+    monkeypatch.setattr(db, "DEFAULT_DB_PATH", path)
+    db.init_db(path)
+    yield
+    db.get_client().drop_database(db._resolve(path))  # don't leave stray MongoDB databases behind
 
 
 # ------------------------------------------------------------------ prediction
 
 @requires_model
 def test_prediction_service_returns_the_full_contract():
-    from nlp.prediction.service import get_service
+    from server.nlp.prediction.service import get_service
 
     result = get_service().predict(SAMPLE)
 
@@ -64,8 +67,8 @@ def test_prediction_department_is_a_known_department():
     when the input-quality gate holds it back - in which case the model's own
     pick is still returned as a suggestion.
     """
-    from nlp.labels import taxonomy
-    from nlp.prediction.service import get_service
+    from server.nlp.labels import taxonomy
+    from server.nlp.prediction.service import get_service
 
     result = get_service().predict(SAMPLE)
 
@@ -80,7 +83,7 @@ def test_prediction_department_is_a_known_department():
 
 @requires_model
 def test_prediction_probabilities_sum_to_one():
-    from nlp.prediction.service import get_service
+    from server.nlp.prediction.service import get_service
 
     result = get_service().predict(SAMPLE)
     assert sum(result["department_probabilities"].values()) == pytest.approx(1.0, abs=1e-4)
@@ -88,7 +91,7 @@ def test_prediction_probabilities_sum_to_one():
 
 @requires_model
 def test_prediction_urgency_source_is_labelled_honestly():
-    from nlp.prediction.service import get_service
+    from server.nlp.prediction.service import get_service
 
     service = get_service()
     result = service.predict(SAMPLE)
@@ -105,14 +108,14 @@ def test_prediction_urgency_source_is_labelled_honestly():
 def test_prediction_is_json_serializable():
     import json
 
-    from nlp.prediction.service import get_service
+    from server.nlp.prediction.service import get_service
 
     json.dumps(get_service().predict(SAMPLE))
 
 
 @requires_model
 def test_prediction_includes_nlp_step_output_for_the_ui():
-    from nlp.prediction.service import get_service
+    from server.nlp.prediction.service import get_service
 
     steps = get_service().predict(SAMPLE)["nlp_steps"]
     assert steps["processed_text"]
@@ -147,6 +150,27 @@ def test_unknown_complaint_id_returns_404(client):
     response = client.get("/complaints/999999")
     assert response.status_code == 404
     assert "999999" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("bad_id", ["-1", "0", "99999999999999999999999999"])
+def test_invalid_complaint_ids_are_rejected_cleanly(client, bad_id):
+    """
+    Regression: an id larger than SQLite's 64-bit INTEGER range reached
+    sqlite3's parameter binding and raised an unhandled OverflowError,
+    surfacing to the client as a raw 500 instead of a clean 4xx. Reproduced
+    against a real running server before the fix (backend/main.py now bounds
+    the path parameter with fastapi.Path(gt=0, le=SQLITE_MAX_INTEGER)).
+    Zero and negative ids are also now rejected before ever reaching the
+    database, since no complaint could ever have that id.
+    """
+    assert client.get(f"/complaints/{bad_id}").status_code == 422
+    assert client.patch(f"/complaints/{bad_id}/status",
+                        json={"routing_status": "resolved"}).status_code == 422
+
+
+def test_non_integer_complaint_id_is_rejected(client):
+    response = client.get("/complaints/abc")
+    assert response.status_code == 422
 
 
 # ------------------------------------------------------------------ endpoints

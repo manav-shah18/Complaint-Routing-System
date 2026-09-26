@@ -21,9 +21,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from nlp.model_architecture.attention import AdditiveAttention, MultiHeadAdditiveAttention
-from nlp.training import config as cfg
-from nlp.training.train import SAVED_MODELS_DIR, build_model
+from server.nlp.model_architecture.attention import AdditiveAttention, MultiHeadAdditiveAttention
+from server.nlp.training import config as cfg
+from server.nlp.training.train import SAVED_MODELS_DIR, build_model
 
 CPU = torch.device("cpu")
 VOCAB_PATH = os.path.join(SAVED_MODELS_DIR, "vocab.json")
@@ -31,7 +31,7 @@ PRETRAINED_PATH = os.path.join(SAVED_MODELS_DIR, "pretrained_embeddings.npy")
 
 requires_vocab = pytest.mark.skipif(
     not os.path.exists(VOCAB_PATH),
-    reason="No vocab.json - run nlp.training.prepare_data first.",
+    reason="No vocab.json - run server.nlp.training.prepare_data first.",
 )
 
 
@@ -73,7 +73,7 @@ def test_multi_head_model_differs_from_single_head_model():
 @requires_vocab
 @pytest.mark.skipif(
     not os.path.exists(PRETRAINED_PATH),
-    reason="No pretrained_embeddings.npy - run nlp.word_embeddings.pretrained first.",
+    reason="No pretrained_embeddings.npy - run server.nlp.word_embeddings.pretrained first.",
 )
 def test_pretrained_vectors_actually_land_in_the_embedding_layer():
     matrix = np.load(PRETRAINED_PATH)
@@ -156,7 +156,7 @@ def test_command_line_flags_become_config_overrides(argv, expected, monkeypatch)
     Every experiment in the batch scripts is expressed as a CLI flag, so the
     flag-to-config step is checked here without training anything.
     """
-    from nlp.training import train as train_module
+    from server.nlp.training import train as train_module
 
     captured = {}
 

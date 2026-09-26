@@ -7,8 +7,8 @@ import json
 
 import pytest
 
-from nlp.labels import taxonomy
-from nlp.routing_logic.router import route_complaint
+from server.nlp.labels import taxonomy
+from server.nlp.routing_logic.router import route_complaint
 
 
 # --------------------------------------------------------------- department map

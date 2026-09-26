@@ -99,20 +99,28 @@ venv.bak/
 # Large processed datasets — too big for GitHub, share directly instead
 datasets/processed/Consumer_Complaints_nlp_final.csv
 
-# Generated training artifacts — regenerate via `python -m nlp.training.prepare_data`
+# Generated training artifacts — regenerate via `python -m server.nlp.training.prepare_data`
 datasets/train/
 datasets/validation/
 datasets/test/
-nlp/saved_models/*
-!nlp/saved_models/.gitkeep
+server/nlp/saved_models/*
+!server/nlp/saved_models/.gitkeep
 
 # Corrected NER columns (sidecar to the handoff CSV) — regenerate via
-# `python -m nlp.run_ner_refresh`. Derived data, and only usable alongside the
-# handoff CSV, which is itself shared outside git.
+# `python -m server.nlp.run_ner_refresh`. Derived data, and only usable alongside
+# the handoff CSV, which is itself shared outside git.
 datasets/processed/ner_orgs_corrected.csv
 
 # Runtime database — created by the running app from whatever is typed into the
 # UI. Versioning it would commit test/demo submissions and churn on every run.
-database/*.db
-database/*.db-journal
+# The .db/.db-journal rules are the old SQLite files, kept so a pre-migration
+# checkout doesn't accidentally get committed later.
+server/database/*.db
+server/database/*.db-journal
+
+# Local MongoDB server (2026-09-27 migration), started directly rather than as
+# a Windows service — see docs/system_audit_report_2.md. Its on-disk data and
+# logs are runtime state, never source.
+server/database/mongo_data/
+server/database/mongo_log/
 

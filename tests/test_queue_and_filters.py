@@ -9,15 +9,16 @@ These back the reviewer workflow - previously complaints were flagged
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.main import app
-from database import db
+from server.backend.main import app
+from server.database import db
 
 
 @pytest.fixture
 def db_path(tmp_path):
     path = str(tmp_path / "queue_test.db")
     db.init_db(path)
-    return path
+    yield path
+    db.get_client().drop_database(db._resolve(path))  # don't leave stray MongoDB databases behind
 
 
 def prediction(text, department="Card Services", urgency="Low", status="queued", suggested=None):
@@ -137,6 +138,7 @@ def client(tmp_path, monkeypatch):
     seed(path)
     with TestClient(app) as test_client:
         yield test_client
+    db.get_client().drop_database(db._resolve(path))  # don't leave stray MongoDB databases behind
 
 
 def test_queue_summary_endpoint(client):

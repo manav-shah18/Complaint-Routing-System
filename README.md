@@ -12,26 +12,32 @@ consumer complaints.
 ## What it does
 
 ```
+client/ (browser)                    server/ (everything else)
+                                      ─────────────────────────
 complaint text
       │
       ▼
-NLP pipeline        clean text, POS tags, named entities (banks),
-(nlp/pipeline.py)   money / dates / order IDs, urgency keywords
-      │
-      ▼
-Deep-learning model BiGRU / BiLSTM with attention
-(nlp/model_architecture/)   → department probabilities (+ urgency)
-      │
-      ▼
-Routing decision    department + urgency + confidence + queue status
-(nlp/routing_logic/)
-      │
-      ▼
-FastAPI backend ──► SQLite (complaint history)
-      │
-      ▼
+                                      NLP pipeline        clean text, POS tags,
+                                      (nlp/pipeline.py)   named entities (banks),
+                                            │             money/dates/order IDs,
+                                            ▼             urgency keywords
+                                      Deep-learning model BiGRU/BiLSTM + attention
+                                      (nlp/model_architecture/) → dept probs (+ urgency)
+                                            │
+                                            ▼
+                                      Routing decision    department + urgency +
+                                      (nlp/routing_logic/) confidence + queue status
+                                            │
+                                            ▼
+                                      FastAPI (backend/) ──► MongoDB (database/)
+                                            │
+      ◄─────────────────────────────────────
 Web UI (form + NLP panel + DL panel + history)
 ```
+
+`client/` never talks to `server/nlp/` or `server/database/` directly — every
+request goes through `server/backend/`'s HTTP API. See Project layout below
+for the full picture.
 
 ### The 8 departments
 
@@ -78,14 +84,47 @@ python -m spacy download en_core_web_md
 python -c "import nltk; [nltk.download(p) for p in ['punkt','punkt_tab','averaged_perceptron_tagger_eng','stopwords','wordnet','omw-1.4']]"
 ```
 
+### Database (MongoDB)
+
+Complaint history is stored in MongoDB, not a bundled file, so you need a
+MongoDB server (`mongod`) reachable at `mongodb://127.0.0.1:27017/` (or set
+`COMPLAINTS_MONGO_URI` to point elsewhere). Two ways to get one running:
+
+1. **Install MongoDB Community Server** and start it however you prefer
+   (as a Windows service, `brew services start mongodb-community` on macOS,
+   or your distro's package). This project does not require it to run as an
+   OS service — starting `mongod` directly also works, e.g.:
+   ```bash
+   mongod --dbpath ./server/database/mongo_data --logpath ./server/database/mongo_log/mongod.log --port 27017 --bind_ip 127.0.0.1
+   ```
+   (`mongo_data`/`mongo_log` are gitignored — created automatically, safe to
+   delete to reset the database.)
+2. Point `COMPLAINTS_MONGO_URI` at any other MongoDB instance you already
+   have (a cloud Atlas free tier works too).
+
+**To watch complaints appear live** as they're submitted through the UI,
+install [MongoDB Compass](https://www.mongodb.com/products/compass), connect
+to `mongodb://127.0.0.1:27017/`, and open the `complaint_routing` database →
+`complaints` collection. Compass's refresh button (or its own live-update
+view) shows new documents as they're inserted — no extra setup needed, since
+every field the API returns is already stored as a native document, not an
+encoded string.
+
+If you have existing complaint history in the older SQLite file
+(`server/database/complaints.db`, from before this project used MongoDB), migrate it
+once with:
+```bash
+python -m server.database.migrate_sqlite_to_mongo
+```
+
 ---
 
 ## Running the product
 
-If you already have a trained model in `nlp/saved_models/`:
+If you already have a trained model in `server/nlp/saved_models/`:
 
 ```bash
-python -m uvicorn backend.main:app --reload
+python -m uvicorn server.backend.main:app --reload
 ```
 
 > Use `python -m uvicorn`, not bare `uvicorn`. On Windows, pip installs
@@ -109,33 +148,33 @@ team directly and put it in `datasets/processed/`.
 
 ```bash
 # 1. Build train/validation/test splits, vocabulary, and class weights (~5 min)
-python -m nlp.training.prepare_data
+python -m server.nlp.training.prepare_data
 
 # 2. Train. Start with the fast baseline to check everything works (~6 min)
-python -m nlp.training.train --model_type ffnn
+python -m server.nlp.training.train --model_type ffnn
 
 # 3. Train the real models (~35 min each on a laptop GPU)
-python -m nlp.training.train --model_type lstm
-python -m nlp.training.train --model_type gru
-python -m nlp.training.train --model_type gru --multi_task
+python -m server.nlp.training.train --model_type lstm
+python -m server.nlp.training.train --model_type gru
+python -m server.nlp.training.train --model_type gru --multi_task
 
 # Or run every experiment the docs report on, back to back:
-bash nlp/training/run_all_experiments.sh
+bash server/nlp/training/run_all_experiments.sh
 
 # Watch progress live (updates in place, works across terminals/sessions):
-python -m nlp.training.monitor         # Ctrl+C stops watching, training continues
+python -m server.nlp.training.monitor         # Ctrl+C stops watching, training continues
 
 # Or a one-shot text summary:
-python -m nlp.training.status          # add --watch to refresh until done
+python -m server.nlp.training.status          # add --watch to refresh until done
 
 # 4. Pick the production model(s) - best checkpoint per head
-python -m nlp.training.select_production_model
+python -m server.nlp.training.select_production_model
 
 # 5. Final numbers on the held-out test set
-python -m nlp.evaluation.evaluate --compare ffnn lstm gru gru_multitask
+python -m server.nlp.evaluation.evaluate --compare ffnn lstm gru gru_multitask
 ```
 
-Reports and confusion matrices are written to `nlp/evaluation/reports/`.
+Reports and confusion matrices are written to `server/nlp/evaluation/reports/`.
 
 ### Reproducibility
 
@@ -217,13 +256,21 @@ urgency number came from.
 
 | Folder | Contains |
 |---|---|
-| `nlp/` | All AI logic — preprocessing, POS, NER, embeddings, models, training, evaluation, routing, prediction service |
-| `backend/` | FastAPI app and request/response schemas. **No model logic.** |
-| `database/` | SQLite schema and queries. **No NLP logic.** |
-| `frontend/src/` | The web UI (plain HTML/CSS/JS). Talks only to the backend API. |
-| `datasets/` | Raw, processed, and generated train/validation/test splits |
+| **`client/`** | The entire browser-side app (plain HTML/CSS/JS, no build step). Talks only to `server/backend/`'s HTTP API — never touches `server/nlp/` or `server/database/` directly. |
+| **`server/`** | Everything that runs on the machine, never shipped to a browser: |
+| &nbsp;&nbsp;`server/backend/` | FastAPI app and request/response schemas. **No model logic.** |
+| &nbsp;&nbsp;`server/nlp/` | All AI logic — preprocessing, POS, NER, embeddings, models, training, evaluation, routing, prediction service |
+| &nbsp;&nbsp;`server/database/` | MongoDB collection access. **No NLP logic.** |
+| `datasets/` | Raw, processed, and generated train/validation/test splits — not code, shared by `server/nlp/` |
 | `docs/` | One markdown file per project phase — the detailed write-ups |
-| `tests/` | Automated tests |
+| `tests/` | Automated tests, spanning both `client/` (browser end-to-end) and `server/` (unit tests) |
+| `notebooks/` | One-off exploration scripts, never imported by `server/` |
+
+`client/` and `server/` are the two top-level code roots: nothing in `client/`
+imports Python, and nothing in `server/` renders HTML. Inside `server/`, the
+three subfolders are single-purpose layers (API, AI logic, persistence) that
+never import each other's internals except through `server/backend/`, which
+is the one place all three meet.
 
 Start with [`CLAUDE.md`](CLAUDE.md) for project scope and conventions, and
 [`docs/shared_decisions.md`](docs/shared_decisions.md) for the dated log of
@@ -274,19 +321,19 @@ before it reaches one:
 
 1. **Urgency labels are heuristic, not ground truth.** CFPB data has no
    urgency field. Urgency is derived by a keyword/category rule
-   (`nlp/labels/taxonomy.py`). Any urgency accuracy number measures
+   (`server/nlp/labels/taxonomy.py`). Any urgency accuracy number measures
    agreement with that rule — *not* real-world urgency correctness. Treat it
    as a demonstration of multi-task learning, not a validated urgency model.
 2. **Department labels come from CFPB's own `Product` field**, which reflects
    how CFPB categorised the complaint, not necessarily how an individual
    company would route it internally.
 3. **Named-entity recognition is off-the-shelf spaCy.** ALL-CAPS emphasis
-   words are now filtered out (see `nlp/ner/ner_model.py`), but occasional
+   words are now filtered out (see `server/nlp/ner/ner_model.py`), but occasional
    odd entity spans still appear on unusual formatting.
 4. **Confidence scores are softmax outputs, not calibrated probabilities.**
    A 0.85 does not mean "right 85% of the time".
 5. **`has_order_id` almost never fires** (15 rows in 200K). CFPB complaints
    are about loans and credit, not retail orders.
 6. **The demo is not hardened for production** — CORS is open, there is no
-   authentication, and SQLite is single-file. Fine locally, not for the
-   public internet.
+   authentication, and MongoDB is running locally with no access control.
+   Fine locally, not for the public internet.

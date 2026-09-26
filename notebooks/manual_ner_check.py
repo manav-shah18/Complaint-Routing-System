@@ -5,8 +5,8 @@ Lives in notebooks/ per CLAUDE.md folder map.
 
 import pandas as pd
 
-from nlp.ner.text_prep import get_clean_text_cased
-from nlp.ner.ner_model import extract_entities
+from server.nlp.ner.text_prep import get_clean_text_cased
+from server.nlp.ner.ner_model import extract_entities
 
 df = pd.read_csv(
     "datasets/processed/Consumer_Complaints_preprocessed.csv",

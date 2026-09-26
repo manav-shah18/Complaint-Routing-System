@@ -9,9 +9,9 @@ to "Human Review" rather than a department.
 
 import pytest
 
-from nlp.labels import taxonomy
-from nlp.prediction.sanitize import capitalized_words, entity_words, strip_gibberish
-from nlp.routing_logic.router import route_complaint
+from server.nlp.labels import taxonomy
+from server.nlp.prediction.sanitize import capitalized_words, entity_words, strip_gibberish
+from server.nlp.routing_logic.router import route_complaint
 
 VOCAB = {w: i for i, w in enumerate(
     ["navient", "experian", "mortgage", "loan", "payment", "account", "money",

@@ -7,17 +7,18 @@ Complete (local product). Not hardened for public/production hosting — see Ope
 Package the final model and NLP pipeline for inference, and integrate it with the backend API, a database, and a user interface.
 
 ## Inputs
-Trained checkpoints (`nlp/saved_models/*_best.pt`), the serving configuration
+Trained checkpoints (`server/nlp/saved_models/*_best.pt`), the serving configuration
 (`production_model.json`), the vocabulary (`vocab.json`), and the shared
 preprocessing pipeline.
 
 ## Outputs
-A locally runnable product: `python -m uvicorn backend.main:app` serves both
-the JSON API and the web UI, backed by SQLite.
+A locally runnable product: `python -m uvicorn server.backend.main:app` serves both
+the JSON API and the web UI, backed by MongoDB (migrated from SQLite
+2026-09-27 — see the Database section and Changelog below).
 
 ## Implementation Summary
 
-### Prediction service — `nlp/prediction/service.py`
+### Prediction service — `server/nlp/prediction/service.py`
 The single place where NLP, the models, and routing are wired together.
 - `ComplaintRoutingService.__init__` loads checkpoints, vocabulary and
   spaCy/NLTK resources **once**; `get_service()` is a process-wide singleton
@@ -39,14 +40,14 @@ The single place where NLP, the models, and routing are wired together.
 - Guarantees the live path uses the **same** preprocessing as training,
   because it calls the same `NLPPipeline` rather than reimplementing cleaning.
 
-### Junk-input handling — `nlp/prediction/sanitize.py`, `quality.py`
+### Junk-input handling — `server/nlp/prediction/sanitize.py`, `quality.py`
 Keyboard-mash words are stripped before the model sees them (real names
 protected via vocabulary, capitalization and NER), and anything still
 doubtful is routed to "Human Review" rather than a department. Thresholds
 were measured on the held-out test split. Full rationale in
 `docs/routing_logic.md`.
 
-### Backend API — `backend/main.py`, `backend/schemas/complaint.py`
+### Backend API — `server/backend/main.py`, `server/backend/schemas/complaint.py`
 - `GET /health` — liveness, which models are loaded (both heads), stored
   complaint count.
 - `POST /predict` — classify and route **without** saving.
@@ -68,30 +69,67 @@ were measured on the held-out test split. Full rationale in
   is caught: the server still starts and reports the problem through
   `/health` rather than refusing to boot.
 
-### Database — `database/db.py`
-- Plain `sqlite3`, no ORM — one table, zero infrastructure to install.
-- Stores complaint text, department + confidence + full probability map,
-  the model's `suggested_department` when routed to Human Review, urgency +
-  confidence + source, entities, order IDs, extracted information,
-  explanation, review reasons, input-quality signals, routing status, which
-  model ran, and a UTC timestamp.
-- List/dict fields are stored as JSON strings and decoded on read.
-- Filtering, search and ordering happen in SQL (`_build_filters`,
-  `SORT_ORDERS`), with the search term parameterised — never interpolated —
-  so a complaint containing SQL cannot affect the query. Listing and counting
+### Database — `server/database/db.py` (MongoDB, migrated from SQLite 2026-09-27)
+- One collection (`complaints`, in a `complaint_routing` database by
+  default), accessed via `pymongo`. No ORM, matching the original
+  "zero infrastructure beyond the store itself" intent — MongoDB Community
+  Server is the one extra thing to install and run (README.md Setup).
+- Stores exactly the same fields as before (complaint text, department +
+  confidence + full probability map, the model's `suggested_department` when
+  routed to Human Review, urgency + confidence + source, entities, order IDs,
+  extracted information, explanation, review reasons, input-quality signals,
+  routing status, which model ran, a UTC timestamp), plus an internal
+  `urgency_rank` field used for queue ordering.
+- **List/dict fields are stored as native BSON**, not JSON-encoded strings —
+  the main simplification this migration brought. SQLite has no JSON column
+  type, so every nested structure (probabilities, entities, extracted info)
+  had to be `json.dumps`'d on write and `json.loads`'d on every read; Mongo
+  stores and returns them as real dicts/lists directly, and this is also what
+  lets MongoDB Compass render them as an inspectable document tree rather
+  than an opaque string.
+- Filtering and search use a Mongo query filter (`_build_filter`) instead of
+  a SQL WHERE clause; search text is escaped with `re.escape()` before being
+  used in a `$regex` match, so a search string cannot be interpreted as regex
+  syntax — the direct Mongo equivalent of parameterised `LIKE`, verified with
+  the same "search for SQL injection syntax, confirm zero results and an
+  intact collection" test that existed before. Listing and counting still
   share one filter builder so they can never disagree.
-- The database path resolves at **call** time (`_resolve`), not import time.
-  A module-level default argument is bound once when the function is defined,
-  which silently made tests write to the real database instead of their
-  temporary one. `COMPLAINTS_DB_PATH` also overrides it.
-- **Migrations.** `init_db()` adds columns introduced after the first
-  release, and rebuilds the table (create/copy/swap) when it detects the old
-  `department_confidence NOT NULL` shape, which SQLite cannot relax with
-  `ALTER TABLE`. Existing complaint history is preserved — verified against a
-  copy of a real 21-row database.
+- `sort=priority` (High urgency first, oldest-first within a level) is a
+  plain field sort on the stored `urgency_rank`, not an aggregation pipeline
+  — simpler than the SQL `CASE WHEN` it replaced, same ordering guarantee.
+- The database name resolves at **call** time (`_resolve`), not import time —
+  same discipline the SQLite version already had, carried over rather than
+  reintroducing that class of bug. `COMPLAINTS_DB_PATH` still overrides it
+  (now naming a Mongo database instead of a file); `COMPLAINTS_MONGO_URI`
+  overrides which server to connect to.
+- **Sequential integer ids**, not MongoDB's native ObjectId, so the API
+  contract (`GET /complaints/{id}: int`, all existing tests, the frontend's
+  "saved as #57") needed zero changes. Implemented with the standard MongoDB
+  atomic-counter pattern (`find_one_and_update` with `$inc` on a `counters`
+  collection) — verified this stays collision-free under real concurrent
+  writes (see docs/system_audit_report.md's concurrency testing).
+- **No schema migrations.** MongoDB documents are schemaless, so a field
+  added later simply does not exist on older documents; every read already
+  uses `.get(field, default)`. This retires the SQLite-era `ADDED_COLUMNS`
+  list and the one-time table rebuild `_relax_department_confidence()` had to
+  do to relax a `NOT NULL` constraint SQLite could not `ALTER TABLE` around —
+  that whole class of problem does not exist here.
+- **Connection lifecycle**: one `MongoClient` for the process's lifetime,
+  created lazily and reused (pymongo pools connections internally - this is
+  the correct usage pattern, not a missed close). Explicitly closed in
+  `server/backend/main.py`'s lifespan shutdown via `db.close_client()`. The SQLite
+  version opened and implicitly-never-closed a new connection per call,
+  relying on CPython's garbage collection (verified not to leak in practice,
+  but not the textbook-correct pattern) — this migration was the natural
+  point to fix that rather than patch code being replaced.
+- **Existing complaint history was not discarded.** A one-time script
+  (`python -m server.database.migrate_sqlite_to_mongo`) copies every row from the
+  old `server/database/complaints.db` into MongoDB, preserving ids and advancing the
+  new auto-increment counter past the highest migrated id. Run once against
+  the real 56-row database; all 56 rows verified present afterward.
 - Contains no NLP or model logic.
 
-### Frontend — `frontend/src/`
+### Frontend — `client/`
 Plain HTML/CSS/JS (no build step, no framework), served by the same FastAPI
 process so the demo needs one command.
 - Complaint box with one-click example complaints.
@@ -114,10 +152,10 @@ process so the demo needs one command.
 - Loading and error states; talks only to the backend API.
 
 ### Operations
-- Run: `python -m uvicorn backend.main:app --reload` → http://127.0.0.1:8000
+- Run: `python -m uvicorn server.backend.main:app --reload` → http://127.0.0.1:8000
   Use `python -m uvicorn`, not bare `uvicorn`: on Windows pip installs
   console scripts into a user `Scripts\` folder that is often not on PATH.
-- `python -m nlp.training.status` — reports whether a training process is
+- `python -m server.nlp.training.status` — reports whether a training process is
   alive (via OS/GPU process inspection) and which runs have completed, from
   checkpoints and logs. Works across sessions because it reads the
   filesystem, not in-process state. `--watch` refreshes until done.
@@ -126,8 +164,17 @@ process so the demo needs one command.
 - **Frontend served by the backend.** One command runs the whole product.
   Avoids CORS setup and a second dev server for a demo whose point is showing
   the pipeline working.
-- **SQLite over Postgres.** The project must run locally with no extra
-  infrastructure, and complaint history is small and single-writer.
+- **SQLite over Postgres, originally** (2026-09-25) — the project needed to
+  run locally with no extra infrastructure, and complaint history was small
+  and single-writer.
+- **MongoDB over SQLite, since 2026-09-27** — requested specifically so
+  complaint history can be watched live in MongoDB Compass while the product
+  runs, and because storing predictions' nested structures (probabilities,
+  entities, extracted info) as native documents removed the JSON-string
+  encode/decode SQLite's TEXT columns required. Costs one extra thing to
+  install and run (`mongod`) that SQLite didn't need — accepted as worthwhile
+  for a demo whose whole point is showing the system's work, including its
+  stored data, transparently.
 - **Models loaded once at startup, not per request.** Loading two sequence
   models plus spaCy takes seconds; per-request would make the UI unusable.
 - **The API never hides where an answer came from.** `urgency_source`,
@@ -160,13 +207,17 @@ Verified end to end on 2026-09-25:
   not one — the same 4-minute hang reproduced with the GPU completely idle,
   while the identical request sequence driven against a file-logging server
   passed every time. Runtime went from 363s (blocked) to 42s once fixed.
-- `POST /complaints` → SQLite round trip confirmed for both a normally-routed
-  complaint and a Human Review one (NULL department confidence).
+- `POST /complaints` → database round trip confirmed for both a
+  normally-routed complaint and a Human Review one (null department
+  confidence) — originally against SQLite, re-verified against MongoDB after
+  the 2026-09-27 migration, plus the full test suite (226 tests) and the
+  browser end-to-end suite (12 tests), all passing against a real local
+  MongoDB server.
 
 ## Open Items / TODO
 - **Not production-hardened**: CORS is fully open, there is no authentication
-  or rate limiting, and SQLite is a single file. Fine locally; none
-  acceptable on the public internet.
+  or rate limiting, and the local MongoDB server has no access control.
+  Fine locally; none acceptable on the public internet.
 - No Dockerfile or deployment manifest.
 - The review queue has no per-reviewer assignment or audit trail — a status
   change records the new state but not who made it or when.
@@ -175,6 +226,23 @@ Verified end to end on 2026-09-25:
 - The server must be restarted to pick up a newly selected production model.
 
 ## Changelog
+- 2026-09-27 — Full-system audit and hardening pass. Fixed a server crash on
+  out-of-range complaint IDs, a confidence-gate cache bug, an ASCII-only input
+  check that falsely rejected non-English complaints, and model selection
+  reading a model's urgency score from the wrong training epoch (see
+  docs/system_audit_report.md for the full writeup — that report also records
+  one finding deliberately left as an open decision rather than acted on).
+  Persistence migrated from SQLite to MongoDB: existing history preserved via
+  a one-time migration script, connection lifecycle now explicit (one shared
+  client, closed at shutdown, rather than SQLite's per-call connections left
+  for garbage collection), and complaint history can now be watched live in
+  MongoDB Compass. Also fixed a real debt-collector name filtering bug in
+  `server/nlp/ner/ner_model.py` (multi-word company names made entirely of ordinary
+  dictionary words, e.g. "Portfolio Recovery Associates", were being filtered
+  out as if they were shouted emphasis text) and tidied up two complaint-length
+  limits that disagreed with each other without documenting why. 226 unit
+  tests and 12 browser tests passing throughout. See docs/system_audit_report.md
+  and docs/system_audit_report_2.md.
 - 2026-09-26 — Fixed a deadlock in the browser-test fixture: the uvicorn
   subprocess logged to an unread pipe, so it blocked forever once the buffer
   filled and 4 of 12 E2E tests failed on timeouts. Server output now goes to a
@@ -185,7 +253,7 @@ Verified end to end on 2026-09-25:
   isolation.
 - 2026-09-25 — Composite (per-head) model serving, gibberish sanitizer,
   input-quality gate with Human Review routing, database migrations, and the
-  `nlp.training.status` operations tool documented. Test count 110.
+  `server.nlp.training.status` operations tool documented. Test count 110.
 - 2026-09-25 — Prediction service, FastAPI backend, SQLite persistence and
   web UI implemented and verified end to end; phase moved from Not Started
   to Complete.

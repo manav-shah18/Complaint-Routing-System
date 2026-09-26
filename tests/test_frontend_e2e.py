@@ -26,7 +26,7 @@ import pytest
 playwright_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
 from playwright.sync_api import sync_playwright  # noqa: E402
 
-MODEL_AVAILABLE = bool(glob.glob(os.path.join("nlp", "saved_models", "*_best.pt")))
+MODEL_AVAILABLE = bool(glob.glob(os.path.join("server", "nlp", "saved_models", "*_best.pt")))
 # Marked `e2e` and excluded from the default run (see pytest.ini): each test
 # drives a real browser through real model inference, so the suite takes
 # minutes rather than seconds. Run it explicitly:
@@ -64,7 +64,7 @@ def server(tmp_path_factory):
     log_path = tmp_path_factory.mktemp("e2e_log") / "uvicorn.log"
     log_file = open(log_path, "w", encoding="utf-8", errors="replace")
     process = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(port)],
+        [sys.executable, "-m", "uvicorn", "server.backend.main:app", "--host", "127.0.0.1", "--port", str(port)],
         stdout=log_file,
         stderr=subprocess.STDOUT,
         env=env,
@@ -98,6 +98,12 @@ def server(tmp_path_factory):
         process.kill()
     finally:
         log_file.close()
+
+    # Don't leave a stray MongoDB database behind - the subprocess used
+    # COMPLAINTS_DB_PATH above, but only the parent process (here) is left to
+    # clean it up once the subprocess has exited.
+    from server.database import db as _db
+    _db.get_client().drop_database(_db._resolve(db_path))
 
 
 @pytest.fixture(scope="module")

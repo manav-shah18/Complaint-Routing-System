@@ -14,13 +14,16 @@ Identify parts of speech for words in complaints to aid downstream tasks and ext
 - `pos_features` dict containing `adjective_ratio`, `adverb_ratio`, `noun_ratio`, and `verb_count`.
 
 ## Implementation Summary
-- `nlp/pos_tagging/pos_tagger.py`: Implements `tag_pos` and `pos_features`.
+- `server/nlp/pos_tagging/pos_tagger.py`: Implements `tag_pos` and `pos_features`.
 - Uses NLTK (`nltk.pos_tag` with `averaged_perceptron_tagger_eng`).
-- Evaluates against unit tests in `nlp/pos_tagging/test_pos_tagger.py` and
-  `tests/test_nlp_pipeline.py`.
+- Evaluates against unit tests in `notebooks/legacy_checks/pos_tagger_manual_tests.py`
+  (moved out of `server/nlp/` during the 2026-09-27 architecture cleanup — it
+  predates the `tests/` convention and was never collected by pytest, since
+  `pytest.ini` only scans `tests/`) and `tests/test_nlp_pipeline.py`, which is
+  the real, currently-running test coverage for POS tagging.
 - Computes specific ratios for key linguistic markers (JJ*, RB*, NN*, VB*).
-- `nlp/linguistic/linguistic.py` is the adapter the **live** pipeline
-  (`nlp/pipeline.py` → the API → the UI) calls. It now delegates to
+- `server/nlp/linguistic/linguistic.py` is the adapter the **live** pipeline
+  (`server/nlp/pipeline.py` → the API → the UI) calls. It now delegates to
   `tag_pos`/`pos_features` above. Until 2026-09-25 it was a placeholder
   that labelled *every* token `"NOUN"`, so the live pipeline produced
   meaningless POS output while the batch/training path was correct —
@@ -43,9 +46,9 @@ Sample output from manual sanity check:
 
 ## Changelog
 - 2026-09-25 — Replaced the all-`"NOUN"` placeholder in
-  `nlp/linguistic/linguistic.py` with the real NLTK tagger, so live
+  `server/nlp/linguistic/linguistic.py` with the real NLTK tagger, so live
   single-complaint predictions now get genuine POS tags.
-  `nlp/pipeline.py` was also corrected to feed POS tagging `clean_text`
+  `server/nlp/pipeline.py` was also corrected to feed POS tagging `clean_text`
   (grammar preserved) instead of the lemmatized, stopword-stripped
   `processed_text`, matching the input contract this doc always specified.
   Regression tests added asserting the tagger produces more than one

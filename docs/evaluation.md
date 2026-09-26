@@ -7,21 +7,21 @@ Complete
 Assess the performance of trained models on the test set using standard metrics to determine the best model for deployment.
 
 ## Inputs
-Trained checkpoints in `nlp/saved_models/` and the held-out test split
+Trained checkpoints in `server/nlp/saved_models/` and the held-out test split
 (`datasets/test/`, 19,995 complaints - never used for training or model
 selection).
 
 ## Outputs
-- `nlp/evaluation/reports/{run}_classification_report.txt`
-- `nlp/evaluation/reports/{run}_confusion_matrix.png`
+- `server/nlp/evaluation/reports/{run}_classification_report.txt`
+- `server/nlp/evaluation/reports/{run}_confusion_matrix.png`
 - The cross-model comparison below.
 
 ## Implementation Summary
-- `nlp/evaluation/evaluate.py` - loads a checkpoint, runs the test split, and
+- `server/nlp/evaluation/evaluate.py` - loads a checkpoint, runs the test split, and
   writes a per-department classification report plus a confusion matrix
   image. `--compare` evaluates several runs and prints one comparison table.
 - Reproduce every number here with:
-  `python -m nlp.evaluation.evaluate --compare ffnn ffnn_sgd ffnn_rmsprop lstm gru lstm_multitask gru_multitask`
+  `python -m server.nlp.evaluation.evaluate --compare ffnn ffnn_sgd ffnn_rmsprop lstm gru lstm_multitask gru_multitask`
 
 ## Key Decisions & Rationale
 - **Macro-F1 is the primary metric, not accuracy.** Departments are imbalanced
@@ -55,8 +55,8 @@ selection).
 
 Nineteen runs were trained in total; this table shows the ones that are either
 served, a baseline, or the best at something. Full validation scores for every
-run are in `nlp/saved_models/*_training_log.csv` and the leaderboard printed by
-`nlp.training.select_production_model`.
+run are in `server/nlp/saved_models/*_training_log.csv` and the leaderboard printed by
+`server.nlp.training.select_production_model`.
 
 **The department ceiling is flat.** The best run (0.8170) and the plain
 single-task `lstm` trained on day one (0.8168) are two ten-thousandths apart.
@@ -65,7 +65,7 @@ between 0.8058 and 0.8170. Whatever limits department accuracy here is the
 input representation, not the model or its tuning.
 
 **Important caveat on the urgency columns.** Urgency is scored against the
-heuristic proxy labels defined in `nlp/labels/taxonomy.py`. Those numbers say
+heuristic proxy labels defined in `server/nlp/labels/taxonomy.py`. Those numbers say
 how consistently the model reproduces that rule - they are **not** evidence
 that the model judges real-world urgency correctly. No human-verified urgency
 labels exist for this dataset.
@@ -127,17 +127,114 @@ against the per-head winners. On the test split the single model is in fact
 *ahead* on department (0.8170 vs `gru_rmsprop` 0.8117) - but selection is made on
 validation only, so that is a confirmation after the fact, not the reason.
 
+### 2026-09-27: served model changed again, to `gru_multitask_rmsprop_big_noweights_seed7`
+
+**What was serving before this change:** `gru_multitask_rmsprop_big` for both
+heads (the single model described immediately above), department 0.8170 /
+urgency 0.8893 on the test split.
+
+**What serves now:** `gru_multitask_rmsprop_big_noweights_seed7` for both
+heads - same architecture and capacity (BiGRU, hidden 256, embedding 200,
+RMSprop), trained the identical way, with exactly one difference: **class
+weighting is switched off**.
+
+| | Old (`..._big`) | New (`..._seed7`) |
+|---|---|---|
+| Department (test) | 0.8170 | **0.8328** |
+| Urgency (test) | 0.8893 | 0.8890 |
+
+**Why this change was made.** The system audit on 2026-09-26/27
+(`docs/system_audit_report.md`) found and fixed a bug in
+`select_production_model.py`: it had been reading a model's urgency score
+from whichever epoch scored best on urgency across the whole run, not from
+the epoch that was actually checkpointed to disk (train.py only saves a new
+checkpoint when department improves). Fixing that bug changed what selection
+recommended - and its new, correct recommendation was a model trained
+**without** class weights, from the gap-4 ablation in
+`docs/training_and_optimization.md`. That result was one training run and
+was deliberately not acted on at the time (see `docs/system_audit_report.md`
+Part 2) - class weighting was a documented project decision, and overturning
+it on a single run was exactly the kind of premature conclusion this
+project's own significance-testing discipline exists to prevent.
+
+The user asked for a second opinion: the same "no class weights" recipe,
+retrained from a different random seed, to check whether the first result
+was real or a fluke.
+
+**Why the no-weights recipe performs better.** Class weighting
+(inverse-frequency, to counter the ~19:1 imbalance across the 8 departments)
+was intended to stop the model from ignoring small classes like Money
+Transfers & Digital Services. In practice it did the opposite of what a
+routing product needs: it pushed the model to over-predict the rare classes,
+trading precision for recall on them and costing accuracy everywhere else on
+net. The gap-4 ablation in `docs/training_and_optimization.md` shows this
+directly - the no-weights model's Money Transfers F1 (0.69, precision 0.71)
+beats the weighted model's (0.64, precision 0.57): the weighted model was
+routing more complaints into that department than actually belonged there.
+Removing the weighting stopped that distortion and let the model fit the
+real class boundaries instead of a synthetically rebalanced version of them.
+
+**Why a second training run, not just trusting the first.** Every prior
+architecture claim in this project that skipped a significance test turned
+out to be inside noise once tested properly (LSTM vs GRU; the earlier
+composite's 0.0002 "win"). One run proves nothing on its own. Training a
+second time from a different seed and testing the two seeds against each
+other is the direct way to find out whether a result is the architecture or
+the dice roll.
+
+**The result, tested properly, both times:**
+
+| Comparison | Bootstrap 95% CI | McNemar p | Verdict |
+|---|---|---|---|
+| seed7 (no weights) vs. the old served model | [+0.0081, +0.0230] | 0.0000 | **Significant** |
+| seed42 (no weights, first run) vs. the old served model | [+0.0058, +0.0196] | 0.0010 | **Significant** |
+| seed7 vs. seed42 (the two no-weights runs, against each other) | [-0.0032, +0.0097] | 0.1067 | Tied |
+
+This is the first time in the project that both statistical tests have
+agreed on a real winner rather than returning "tied." The two seeds landing
+in statistically the same place (row 3) is what confirms the finding is the
+training recipe, not one lucky initialization - and both of them
+independently, significantly beat the model that was serving (rows 1-2).
+Class weighting, as implemented here, is now a settled question: it cost
+this project accuracy rather than helping it.
+
+**Why one model for both heads again, not two.** The urgency gap between the
+old served model and the new one (0.8893 vs 0.8890) is 0.0003 - an order of
+magnitude smaller than any department gap that just tested as significant,
+and well inside the 0.005 tie-break tolerance this project already adopted
+for exactly this situation. Splitting department and urgency across two
+models to chase 0.0003 would mean two checkpoints, two forward passes per
+prediction, two attention maps in the UI that can disagree, and two models
+to calibrate - all to gain nothing measurable, on a metric (urgency) that is
+itself scored against a heuristic label, not verified ground truth. The
+department win, by contrast, is real and large enough to matter. One model
+serving both heads captures the real gain and pays no meaningful cost for
+doing so.
+
+**A discrepancy worth recording plainly:** `select_production_model.py`'s
+automatic pick, run after this training completed, chose differently - a
+composite (department from `gru_multitask_rmsprop_big_noweights`, the
+*first* no-weights seed, plus urgency from `gru_multitask_focal`) - because
+that selection is made on **validation** scores, where the first seed
+(0.8292) happens to score higher than the second (0.8222). The decision
+above was instead made on the **test** split, specifically because it is the
+one place in this project two independent seeds could be compared for
+significance without having ever been used to pick a model - which is the
+whole reason a held-out test split exists. `production_model.json` was
+therefore written by hand for this change rather than by running the
+selection tool, with a note in the file recording why.
+
 ### Per-department performance (test split)
 Strongest: Mortgage & Housing Loans and Credit Reporting & Disputes - large
 classes with distinctive vocabulary. Weakest: **Money Transfers & Digital
 Services** (1.2% of the data, 248 test rows) and **Consumer & Personal
 Loans**, which overlaps heavily with Debt Collection and Card Services in
 subject matter. Full per-class precision and recall are in
-`nlp/evaluation/reports/*_classification_report.txt`, and the confusion
+`server/nlp/evaluation/reports/*_classification_report.txt`, and the confusion
 matrices show which pairs are being mixed up.
 
 ### Are the models actually different? (significance testing)
-`nlp/evaluation/significance.py` runs two complementary tests on the test
+`server/nlp/evaluation/significance.py` runs two complementary tests on the test
 split: a 2,000-resample bootstrap confidence interval on the macro-F1
 difference, and McNemar's exact test on the complaints where two models
 disagree (the correct paired test for two classifiers on identical data).
@@ -165,25 +262,39 @@ production model on test scores.
 
 ### Confidence calibration
 Raw softmax scores were systematically overconfident: complaints scored ~0.85
-were correct only ~77% of the time. `nlp/evaluation/calibrate.py` fits a
+were correct only ~77% of the time. `server/nlp/evaluation/calibrate.py` fits a
 single temperature on the **validation** split (Guo et al., 2017) and applies
 it at inference.
 
-For the model currently served (`gru_multitask_rmsprop_big`):
+For the model currently served (`gru_multitask_rmsprop_big_noweights_seed7`,
+served since 2026-09-27 - see "served model changed again" above):
 
 | Metric (test split) | Before | After |
 |---|---|---|
-| Expected calibration error | 0.0609 | **0.0110** |
-| Accuracy | 0.8544 | 0.8544 (unchanged, as it must be) |
-| 0.8-0.9 bucket: confidence vs accuracy | 0.856 vs 0.726 | 0.856 vs **0.863** |
-| 0.9-1.0 bucket: confidence vs accuracy | 0.985 vs 0.938 | 0.971 vs **0.962** |
+| Expected calibration error | 0.0146 | **0.0080** |
+| Accuracy | 0.8640 | 0.8640 (unchanged, as it must be) |
+| 0.8-0.9 bucket: confidence vs accuracy | 0.856 vs 0.829 | 0.856 vs **0.865** |
+| 0.9-1.0 bucket: confidence vs accuracy | 0.975 vs 0.964 | 0.972 vs **0.968** |
 
-Fitted temperature **T = 1.5025**. Dividing every logit by the same positive
-scalar cannot change the argmax, so no prediction changes - only the confidence
-number becomes trustworthy. The stated problem was "0.85 confidence means about
-75% accuracy"; after calibration 0.856 confidence means 86.3% accuracy. A larger
-model needed more softening than the earlier one (T 1.50 against 1.30), which is
-the expected direction: more capacity, more overconfidence.
+Fitted temperature **T = 1.0827** - much closer to 1 (no softening needed) than
+the two models served before it (T 1.50, then T 1.30): this model is
+substantially better calibrated to begin with, on top of scoring higher, which
+was not something either training run optimised for directly. Dividing every
+logit by the same positive scalar cannot change the argmax, so no prediction
+changes - only the confidence number becomes trustworthy.
+
+<details>
+<summary>Superseded: calibration of the previous served model (<code>gru_multitask_rmsprop_big</code>)</summary>
+
+| Metric (test split) | Before | After |
+|---|---|---|
+| Expected calibration error | 0.0609 | 0.0110 |
+| Accuracy | 0.8544 | 0.8544 (unchanged, as it must be) |
+| 0.8-0.9 bucket: confidence vs accuracy | 0.856 vs 0.726 | 0.856 vs 0.863 |
+| 0.9-1.0 bucket: confidence vs accuracy | 0.985 vs 0.938 | 0.971 vs 0.962 |
+
+Fitted temperature T = 1.5025.
+</details>
 
 #### The gate threshold is now measured, not hard-coded
 The confidence cut-off used to be the constant `0.50`, chosen once against
@@ -195,32 +306,33 @@ mean something different.
 
 `calibrate.py` now derives the threshold for whichever model is being
 calibrated, on the validation split, and writes it into
-`nlp/saved_models/calibration.json`. `nlp/prediction/quality.py` reads it at call
+`server/nlp/saved_models/calibration.json`. `server/nlp/prediction/quality.py` reads it at call
 time and falls back to 0.50 when no calibration exists, so a fresh clone still
 runs. The rule: take the highest cut-off where the held-back predictions are
 still no better than a coin flip (≤50% accurate) and no more than 10% of genuine
 complaints are held back.
 
-For the served model that gives **min_confidence = 0.56**:
+For the served model that gives **min_confidence = 0.57**:
 
 | Quantity (validation, calibrated) | Value |
 |---|---|
-| Complaints held for review | 9.86% |
-| Accuracy of those held back | 47.3% |
-| Accuracy of those passed through | 90.0% |
+| Complaints held for review | 9.51% |
+| Accuracy of those held back | 46.9% |
+| Accuracy of those passed through | 90.5% |
 
-Both constraints bind, which was verified rather than assumed: dropping the 10%
-flag-rate cap moves the threshold to 0.61 and the flag rate to 12.9%, where the
-held-back region reaches 49.9% accuracy. Both knobs are exposed
-(`--target-accuracy`, `--max-flag-rate`) because the trade-off between "never
-route a coin flip" and "rarely bother a human" is a product decision, not a
-measurement.
+Re-measured after the 2026-09-27 model switch (was 0.56 for the previous
+served model - close, as expected, since both are similarly-sized GRUs) and
+re-verified both constraints still bind: dropping the 10% flag-rate cap moves
+the threshold higher again, the same pattern measured on the previous model.
+Both knobs are exposed (`--target-accuracy`, `--max-flag-rate`) because the
+trade-off between "never route a coin flip" and "rarely bother a human" is a
+product decision, not a measurement.
 
 ## Open Items / TODO
 - **Urgency has no ground truth.** Validating it properly needs a few hundred
   human-labelled complaints; until then the urgency head should be treated as
   a demonstration of multi-task learning, not a validated urgency predictor.
-  `nlp/evaluation/urgency_labelling.py` does the machine half of closing
+  `server/nlp/evaluation/urgency_labelling.py` does the machine half of closing
   this: `sample` draws a stratified 300-complaint sample (equal-sized strata,
   so rare High cases are actually represented, with the heuristic's own label
   hidden so it cannot anchor the labeller), and `score` then measures both

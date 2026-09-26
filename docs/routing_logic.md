@@ -19,21 +19,21 @@ A JSON-serializable dict: `department`, `department_confidence`,
 `urgency_probabilities`, `source`.
 
 ## Implementation Summary
-- `nlp/routing_logic/router.py` — `route_complaint()`, a **pure function**.
+- `server/nlp/routing_logic/router.py` — `route_complaint()`, a **pure function**.
   Argmax over the probability vectors, then names looked up through
-  `nlp/labels/taxonomy.py`.
+  `server/nlp/labels/taxonomy.py`.
 - Deliberately takes plain Python floats/lists, not torch tensors, and
-  imports no torch. This keeps the routing layer importable by `backend/`
+  imports no torch. This keeps the routing layer importable by `server/backend/`
   and by tests without loading a deep-learning framework.
 - Department → department name mapping lives in
-  `nlp/labels/taxonomy.py`, shared with training and evaluation, so the
+  `server/nlp/labels/taxonomy.py`, shared with training and evaluation, so the
   label indices the model was trained on and the names shown in the UI can
   never drift apart.
-- `nlp/prediction/service.py` is the caller: it softmaxes the model logits,
+- `server/nlp/prediction/service.py` is the caller: it softmaxes the model logits,
   computes the heuristic fallback urgency when needed, calls
   `route_complaint()`, and attaches the result to the API response.
 
-### Input-quality gate — `nlp/prediction/quality.py`
+### Input-quality gate — `server/nlp/prediction/quality.py`
 A softmax always sums to 1, so the model returns *some* department with
 *some* confidence no matter what it is given. Found by manual testing:
 `"afhsvbuccnaoicnqd i need money"` was routed to "Money Transfers & Digital
@@ -61,8 +61,8 @@ temperature, so the same number stops meaning the same thing. Swapping in
 `gru_rmsprop` raised the share of **short** complaints held for review from
 9.0% to 15.6% at identical accuracy, purely from the frozen constant.
 
-`nlp/evaluation/calibrate.py` now derives the cut-off for whichever model it
-calibrates and stores it in `nlp/saved_models/calibration.json`;
+`server/nlp/evaluation/calibrate.py` now derives the cut-off for whichever model it
+calibrates and stores it in `server/nlp/saved_models/calibration.json`;
 `quality.py`'s `load_gate_settings()` reads it **at call time** (not bound at
 import - the same mistake that once made the database tests write to the real
 database) and falls back to `DEFAULT_MIN_CONFIDENCE = 0.50` when no
@@ -78,7 +78,7 @@ The reason text shown to a reviewer quotes the *measured* accuracy of the
 held-back band rather than a hard-coded phrase, so it cannot drift away from
 the number it describes.
 
-### Gibberish removal — `nlp/prediction/sanitize.py`
+### Gibberish removal — `server/nlp/prediction/sanitize.py`
 Rather than only *flagging* unreadable input, keyboard-mash words are now
 stripped before the model sees them, so the rest of a real complaint still
 gets classified. A token is dropped only if it fails **all four**
@@ -150,7 +150,7 @@ prediction, both are stored in SQLite, and the UI shows an amber
 - **Queue status is `"queued"` or `"needs_review"`.** Confident,
   well-formed complaints are queued to their department; anything failing
   the input-quality gate above is held for a human instead.
-  `database.db.update_routing_status()` exists to move a complaint on
+  `server.database.db.update_routing_status()` exists to move a complaint on
   (e.g. to `"in_progress"` / `"resolved"`) once a real queue is built.
 - **The gate reports *why*, not just that it refused.** A bare "low
   confidence" tells an operator nothing; "25% of the words were not
@@ -199,14 +199,14 @@ SQLite. Covered by `tests/test_taxonomy_and_routing.py`.
   `PATCH /complaints/{id}/status` and `GET /queue/summary`.
 
 ## Changelog
-- 2026-09-25 — Gibberish stripping (`nlp/prediction/sanitize.py`) added, with
+- 2026-09-25 — Gibberish stripping (`server/nlp/prediction/sanitize.py`) added, with
   proper-name protection via vocabulary, capitalization and NER. POS-tag-based
   protection was tested first and rejected as unreliable (see above).
   Complaints failing the quality gate now route to a "Human Review"
   destination carrying the model's guess as `suggested_department`, rather
   than to a department. 15 further tests in
   `tests/test_sanitize_and_review_routing.py`.
-- 2026-09-25 — Input-quality gate (`nlp/prediction/quality.py`) added after
+- 2026-09-25 — Input-quality gate (`server/nlp/prediction/quality.py`) added after
   manual testing showed gibberish routed at 89.7% confidence. Thresholds
   derived from the held-out test split; surfaced through the API, SQLite and
   the UI; 14 regression tests in `tests/test_input_quality.py`.

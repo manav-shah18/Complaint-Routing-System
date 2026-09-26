@@ -13,13 +13,13 @@ Design and implement the deep learning models for classification, covering FFNN 
 
 ## Outputs
 A `ModelOutput` dataclass from every model:
-- `department_logits` — `(B, 8)`, one per department in `nlp/labels/taxonomy.py`.
+- `department_logits` — `(B, 8)`, one per department in `server/nlp/labels/taxonomy.py`.
 - `urgency_logits` — `(B, 3)` for multi-task models, `None` otherwise.
 - `extra["attention_weights"]` — `(B, T)` for LSTM/GRU, used by the UI to
   show which words drove the decision.
 
 ## Implementation Summary
-- `nlp/model_architecture/base.py`
+- `server/nlp/model_architecture/base.py`
   - `ModelOutput` — the shared return contract, so training, evaluation,
     the prediction service and routing code never branch on architecture.
   - `RecurrentClassifier` — the shared trunk for both sequence models:
@@ -28,13 +28,13 @@ A `ModelOutput` dataclass from every model:
     `multi_task=True`, an urgency head (`256→3`).
     Sequences are run through `pack_padded_sequence` with their true
     lengths so padding timesteps are never processed as real tokens.
-- `nlp/model_architecture/attention.py` — `AdditiveAttention`, shared by
+- `server/nlp/model_architecture/attention.py` — `AdditiveAttention`, shared by
   LSTM and GRU rather than written twice. Masks padding to `-inf` before
   the softmax so padded positions get zero attention.
-- `nlp/model_architecture/ffnn_model.py` — `FFNNClassifier`:
+- `server/nlp/model_architecture/ffnn_model.py` — `FFNNClassifier`:
   `Linear(300,256) → ReLU → Dropout → Linear(256,128) → ReLU → Dropout →
   Linear(128,8)`. Department-only.
-- `nlp/model_architecture/lstm_model.py` / `gru_model.py` —
+- `server/nlp/model_architecture/lstm_model.py` / `gru_model.py` —
   `LSTMClassifier` / `GRUClassifier`, thin subclasses that only fix
   `rnn_cls` to `nn.LSTM` / `nn.GRU`. All shared logic lives in `base.py`.
 
@@ -65,7 +65,7 @@ A `ModelOutput` dataclass from every model:
 - **Bidirectional.** Complaint meaning depends on both directions (an
   early "I never authorized" governs a much later clause). This also
   matches the "BiLSTM/BiGRU" the NLP phase already anticipated in
-  `nlp/semantic/semantic_model.py`'s docstring.
+  `server/nlp/semantic/semantic_model.py`'s docstring.
 - **Attention as the interpretability signal, not gate activations.** The
   UI needs to show *why* the model routed a complaint somewhere. Attention
   weights are per-token, cheap, and already needed for pooling. Raw

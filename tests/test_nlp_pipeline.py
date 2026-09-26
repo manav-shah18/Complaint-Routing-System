@@ -9,12 +9,12 @@ These specifically lock in the two bugs fixed on 2026-09-25:
 
 import pytest
 
-from nlp.information_extraction.extraction import extract_structured_info
-from nlp.information_extraction.features import extract_urgency_features
-from nlp.linguistic.linguistic import extract_linguistic_features, perform_pos_tagging
-from nlp.ner.ner_model import _is_emphasis_false_positive, extract_entities
-from nlp.pipeline import NLPPipeline
-from nlp.preprocessing.pipeline import run_preprocessing_pipeline
+from server.nlp.information_extraction.extraction import extract_structured_info
+from server.nlp.information_extraction.features import extract_urgency_features
+from server.nlp.linguistic.linguistic import extract_linguistic_features, perform_pos_tagging
+from server.nlp.ner.ner_model import _is_emphasis_false_positive, extract_entities
+from server.nlp.pipeline import NLPPipeline
+from server.nlp.preprocessing.pipeline import run_preprocessing_pipeline
 
 
 # --------------------------------------------------------------- preprocessing
@@ -125,6 +125,42 @@ def test_an_entity_of_only_short_words_is_kept():
     """No word is long enough to judge, so there is no evidence of emphasis."""
     assert _is_emphasis_false_positive("CC") is False
     assert _is_emphasis_false_positive("NA") is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "PORTFOLIO RECOVERY ASSOCIATES", "MIDLAND FUNDING", "MIDLAND CREDIT MANAGEMENT",
+        "NATIONAL CREDIT ADJUSTERS", "ENCORE CAPITAL GROUP", "CAVALRY PORTFOLIO SERVICES",
+        "CONVERGENT OUTSOURCING", "IC SYSTEM",
+    ],
+)
+def test_multiword_company_names_made_of_dictionary_words_survive_the_filter(text):
+    """
+    Regression: real debt-collector names built entirely from ordinary English
+    words ("PORTFOLIO", "RECOVERY", "ASSOCIATES" are all real dictionary
+    words) were being dropped as emphasis, because "every word is an ordinary
+    dictionary word" is also true of shouted phrases like "PLEASE HELP ME" -
+    the dictionary check alone cannot tell the two apart. Fixed by treating an
+    entity ending in a known organisational-suffix word (ASSOCIATES, FUNDING,
+    SERVICES, RECOVERY, MANAGEMENT, GROUP, SYSTEM, OUTSOURCING, ...) as a real
+    organisation regardless of the dictionary check.
+    """
+    assert _is_emphasis_false_positive(text) is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "PLEASE HELP ME", "DO NOT IGNORE THIS", "THIS IS URGENT", "STOP CALLING ME",
+        "IMMEDIATE ACTION REQUIRED", "READ THIS CAREFULLY",
+    ],
+)
+def test_longer_emphasis_phrases_are_still_filtered(text):
+    """The org-suffix fix must not reopen the original hole for phrases that
+    happen to be several words long - none of these end in an org-suffix
+    word, so they must still be caught."""
+    assert _is_emphasis_false_positive(text) is True
 
 
 @pytest.mark.parametrize("text", ["Wells Fargo", "Equifax", "Bank of America"])

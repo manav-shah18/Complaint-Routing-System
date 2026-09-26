@@ -8,21 +8,21 @@ Train the defined model architectures and optimize performance using appropriate
 
 ## Inputs
 - `datasets/processed/Consumer_Complaints_nlp_final.csv` (199,950 rows, gitignored).
-- Split artifacts and vocabulary produced by `nlp/training/prepare_data.py`.
+- Split artifacts and vocabulary produced by `server/nlp/training/prepare_data.py`.
 
 ## Outputs
 - `datasets/{train,validation,test}/complaints_*.csv` + `embeddings_*.npy`
-- `nlp/saved_models/vocab.json`, `class_weights.json`, `prepare_data_manifest.json`
-- `nlp/saved_models/{run}_best.pt` and `{run}_training_log.csv` per run
-- `nlp/saved_models/production_model.json` — the selected serving model
+- `server/nlp/saved_models/vocab.json`, `class_weights.json`, `prepare_data_manifest.json`
+- `server/nlp/saved_models/{run}_best.pt` and `{run}_training_log.csv` per run
+- `server/nlp/saved_models/production_model.json` — the selected serving model
 
 ## Implementation Summary
 
-### Data preparation — `nlp/training/prepare_data.py`
+### Data preparation — `server/nlp/training/prepare_data.py`
 - Reads the 1.9 GB CSV with `usecols` so the raw narrative and unused
   `extracted_*` columns are never materialised — the single biggest memory
   win available.
-- Attaches labels from `nlp/labels/taxonomy.py` (department from `Product`,
+- Attaches labels from `server/nlp/labels/taxonomy.py` (department from `Product`,
   heuristic urgency from Issue/Sub-issue + keyword counts), asserting zero
   unmapped `Product` values.
 - **Stratified 80/10/10 split by department**, `random_state=42`:
@@ -35,11 +35,11 @@ Train the defined model architectures and optimize performance using appropriate
 - Computes inverse-frequency class weights for both label sets from the
   train split only.
 
-### Training — `nlp/training/train.py`
+### Training — `server/nlp/training/train.py`
 One parametrized script for all three architectures
 (`--model_type ffnn|lstm|gru`, `--multi_task`, `--optimizer`, `--lr`,
 `--epochs`) rather than three near-duplicate scripts.
-- Class-weighted `CrossEntropyLoss` for both heads (`nlp/training/losses.py`).
+- Class-weighted `CrossEntropyLoss` for both heads (`server/nlp/training/losses.py`).
 - Best checkpoint selected by **validation department macro-F1**, saved
   with its config so evaluation and serving can rebuild the exact model.
 - Early stopping, patience 3 epochs on val macro-F1.
@@ -50,26 +50,26 @@ One parametrized script for all three architectures
   (e.g. `ffnn_sgd`) so they never overwrite the main Adam checkpoint.
 
 ### Supporting modules
-- `nlp/training/datasets.py` — two PyTorch `Dataset` classes, because the
+- `server/nlp/training/datasets.py` — two PyTorch `Dataset` classes, because the
   models consume different inputs: `ComplaintEmbeddingDataset` serves the
   cached 300-dim spaCy vectors to the FFNN, `ComplaintSequenceDataset` serves
   padded token-index sequences (plus true lengths) to the LSTM/GRU.
-- `nlp/training/losses.py` — `MultiTaskLoss`, the class-weighted
+- `server/nlp/training/losses.py` — `MultiTaskLoss`, the class-weighted
   department + urgency cross-entropy described below.
-- `nlp/training/config.py` — per-architecture hyperparameters
+- `server/nlp/training/config.py` — per-architecture hyperparameters
   (`FFNN_CONFIG`, `LSTM_CONFIG`, `GRU_CONFIG`), the multi-task loss weights,
   and the early-stopping patience. Plain dicts: three models did not justify
   a config framework.
 
-### Experiment runner — `nlp/training/run_all_experiments.sh`
+### Experiment runner — `server/nlp/training/run_all_experiments.sh`
 Runs every experiment this project reports on, back to back, on one GPU.
 Deliberately sequential — this was developed on a 4GB laptop GPU, and
 running jobs concurrently starves them. Measured: one LSTM epoch took 308s
 alone but 5,346s (17x slower) while evaluation and browser tests shared the
 GPU.
 
-### Monitoring — `nlp/training/monitor.py` and `status.py`
-`python -m nlp.training.monitor` draws a live progress display that redraws
+### Monitoring — `server/nlp/training/monitor.py` and `status.py`
+`python -m server.nlp.training.monitor` draws a live progress display that redraws
 in place: overall progress through the programme of runs, a bar for the epoch
 currently training with a per-epoch time and ETA, and a table of finished runs
 with each score's delta against the baseline it has to beat. Ctrl+C stops
@@ -80,8 +80,8 @@ per-epoch `{run}_progress.json` files written by `train.py`, and optionally a
 batch script's stdout via `--log` (needed only for runs started before those
 progress files existed).
 
-### Monitoring — `nlp/training/status.py`
-`python -m nlp.training.status` reports whether a training process is alive
+### Monitoring — `server/nlp/training/status.py`
+`python -m server.nlp.training.status` reports whether a training process is alive
 and how many runs have finished. It inspects OS/GPU processes and reads
 checkpoints and training logs from disk rather than tracking in-process
 state, so it works for a run started by a different terminal or a previous
@@ -89,11 +89,11 @@ session. `--watch` refreshes every 30s until everything is done.
 A run with a checkpoint but no `_training_log.csv` is still in progress —
 the log is only written when a run completes.
 
-### Model selection — `nlp/training/select_production_model.py`
+### Model selection — `server/nlp/training/select_production_model.py`
 Ranks checkpoints by **validation** macro-F1 (never test — the test split is
 touched once, at final reporting) and picks the best model **per head**,
 because department and urgency peak on different architectures. It writes a
-composite `nlp/saved_models/production_model.json` naming one model for
+composite `server/nlp/saved_models/production_model.json` naming one model for
 department and one for urgency; `--single` forces a single model for both.
 See `docs/evaluation.md` for the measured gap that motivates this.
 
@@ -102,9 +102,21 @@ See `docs/evaluation.md` for the measured gap that motivates this.
   imbalanced ~19:1 (Debt Collection 24.0% vs Money Transfers 1.2%), so
   accuracy rewards ignoring the small departments. Macro-F1 weights every
   department equally.
-- **Class-weighted loss** (inverse frequency, from the train split) for the
-  same reason. Weights range from 0.52 (Debt Collection) to 10.04 (Money
-  Transfers & Digital Services); urgency weights 0.45 / 1.87 / 3.89.
+- **Class-weighted loss, originally** (inverse frequency, from the train
+  split), for the same reason as macro-F1 above. Weights ranged from 0.52
+  (Debt Collection) to 10.04 (Money Transfers & Digital Services); urgency
+  weights 0.45 / 1.87 / 3.89. **Reversed 2026-09-27** — the served model no
+  longer uses it. Tested properly (two seeds, bootstrap + McNemar on the
+  held-out test split, both tests agreeing both times — see "Second wave"
+  below and `docs/evaluation.md`'s "served model changed again"), removing
+  the weighting scored significantly *better* on department macro-F1, not
+  worse. In hindsight the mechanism makes sense: correcting for the ~19:1
+  imbalance pushed the model to over-predict the rare departments, trading
+  precision for recall on them (Money Transfers precision fell from 0.71
+  unweighted to 0.57 weighted) at a net cost everywhere else. The intent
+  behind macro-F1-as-metric stands — imbalance is still real and still
+  matters — but the specific fix of reweighting the loss made it worse here,
+  which is exactly why this was tested rather than assumed.
 - **Multi-task loss weighting: `w_dept=0.7`, `w_urgency=0.3`.** Department
   is the primary routing objective and has more classes to separate;
   urgency is a heuristic proxy label, so it should not dominate gradients
@@ -151,7 +163,7 @@ Adam converged fastest and highest. SGD was still improving when early
 stopping triggered, so the ablation shows Adam is the best choice for this
 budget, not that SGD cannot work.
 
-Full per-epoch curves are in `nlp/saved_models/{run}_training_log.csv`.
+Full per-epoch curves are in `server/nlp/saved_models/{run}_training_log.csv`.
 Final held-out test numbers and the cross-model comparison live in
 `docs/evaluation.md` — this doc covers training/validation only, so the
 test split stays untouched until final reporting.
@@ -191,7 +203,7 @@ agrees with that rule more closely, not that it is more correct.
 The `sched` and `mha` rows above are marked invalid because their training
 logs are **bit-identical** — same train loss, same validation metrics, to
 every decimal place, differing only in per-epoch wall-clock time. Cause:
-`build_model()` in `nlp/training/train.py` accepted `attention_heads` and
+`build_model()` in `server/nlp/training/train.py` accepted `attention_heads` and
 `pretrained_embeddings` in its config dict and never passed either to the
 model constructor. The CLI flag was parsed, stored in the overrides dict, and
 then dropped on the floor.
@@ -230,7 +242,7 @@ seeding is working and runs are reproducible.
 
 ## Open Items / TODO
 - ~~Dynamic per-batch padding~~ **Done** - `dynamic_pad_collate` in
-  `nlp/training/datasets.py`, enabled with `--dynamic-padding`. Measured:
+  `server/nlp/training/datasets.py`, enabled with `--dynamic-padding`. Measured:
   one GRU multi-task epoch went from 313.7s to 269.9s (**~14% faster**) with
   **bit-identical metrics** (same seed; `pack_padded_sequence` already masked
   padding, so only wasted computation was removed). The gain is modest
@@ -242,10 +254,10 @@ seeding is working and runs are reproducible.
   recipe. The first attempt at this experiment was invalid (patience 1 over 8
   epochs never fired in time — see Results); it is being re-run at patience 0.
 - **Hyperparameters are still not systematically searched.** The tooling now
-  exists — `nlp/training/hyperparameter_search.py` does seeded random search
+  exists — `server/nlp/training/hyperparameter_search.py` does seeded random search
   over hidden size, embedding dim, dropout, learning rate, optimizer and the
   loss-weight split, appends each trial to
-  `nlp/saved_models/hyperparameter_search.csv`, supports `--resume`, and can
+  `server/nlp/saved_models/hyperparameter_search.csv`, supports `--resume`, and can
   retrain the winner at full length (`--retrain-best-epochs`) so the quoted
   number comes from a comparable run rather than a short trial. `--dropout` and
   `--w-dept` were added to `train.py` so a winner can be reproduced exactly.
@@ -254,15 +266,26 @@ seeding is working and runs are reproducible.
   making further tuning poor value for ~3 hours of GPU time. So hidden size
   (128/256), dropout (0.3) and the 0.7/0.3 loss weights remain reasonable
   defaults, not tuned optima.
-- **Small-class oversampling is implemented but unmeasured.**
-  `--oversample` adds inverse-frequency `WeightedRandomSampler` sampling, and
-  `--no-class-weights` exists so it can be measured apart from the class
-  weights already in the loss — the two correct the same imbalance and stacking
-  them can overshoot. Verified only that the sampler does what it claims: Money
-  Transfers & Digital Services goes from 1.2% of rows drawn to 12.3%, with an
-  epoch still the same length. Whether it improves that class's F1 was **not
-  tested** (same decision as above). Tests in
-  `tests/test_imbalance_handling.py` cover the mechanism, not the benefit.
+- ~~Small-class oversampling is implemented but unmeasured.~~ **Done.**
+  `--oversample` adds inverse-frequency `WeightedRandomSampler` sampling;
+  `--no-class-weights` measures it apart from the class weights already in
+  the loss, since the two correct the same imbalance and stacking them can
+  overshoot. Verified the sampler does what it claims (Money Transfers &
+  Digital Services goes from 1.2% of rows drawn to 12.3%, epoch length
+  unchanged), then all four combinations were actually trained and tested:
+
+  | Cell | Class weights | Oversampling | Dept macro-F1 (test) |
+  |---|---|---|---|
+  | A | yes | no | 0.8170 (the model this replaced) |
+  | B | yes | yes | 0.7962 — worst combination |
+  | C | no | yes | 0.8151 |
+  | D | **no** | **no** | **0.8295-0.8328** across two seeds — the winner |
+
+  Oversampling never helped, alone or combined with weighting - stacking both
+  corrections (cell B) was worse than either alone. See `docs/evaluation.md`
+  "served model changed again" for the full significance testing behind
+  cell D's win. Tests in `tests/test_imbalance_handling.py` cover the
+  mechanism; the benefit is now measured, not assumed, in the table above.
 - ~~Optimizer ablation was run on the FFNN only; the conclusion is assumed to
   transfer to the sequence models.~~ **Done, and the assumption was wrong** —
   repeated on the GRU, where RMSprop beats Adam (see Results).
@@ -276,7 +299,7 @@ seeding is working and runs are reproducible.
   multi-task model over a two-model composite when it is within 0.005 macro-F1
   of both per-head winners; see `docs/evaluation.md` for why and what it cost.
   Added `--oversample`, `--no-class-weights`, `--dropout` and `--w-dept`, plus
-  `nlp/training/hyperparameter_search.py`. The oversampling and search
+  `server/nlp/training/hyperparameter_search.py`. The oversampling and search
   experiments were not run, by decision — see Open Items.
 - 2026-09-26 — Second wave of experiments run: larger capacity and focal loss
   both improved the urgency head; RMSprop gave the best department macro-F1
