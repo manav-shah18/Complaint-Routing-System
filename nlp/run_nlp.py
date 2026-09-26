@@ -39,13 +39,20 @@ def main():
             print(f"Result Status: ERROR - {result['validation_message']}")
         else:
             print("Result Status: SUCCESS")
-            # Pretty print a subset of interesting fields to keep output manageable
+            # Pretty print a subset of interesting fields to keep output manageable.
+            # Field names must match what TextPreprocessingPipeline.process()
+            # actually returns: original / clean_text / tokens / processed_text.
             prep = result.get("preprocessing", {})
-            print(f"  Normalized:  {prep.get('normalized')}")
-            print(f"  Cleaned:     {prep.get('cleaned')}")
-            print(f"  Tokens:      {prep.get('tokens')}")
-            print(f"  Lemmatized:  {prep.get('lemmatized')}")
-            print(f"  Extracted:   {json.dumps(result.get('extraction', {}).get('structured_info', {}))}")
+            extraction = result.get("extraction", {})
+            linguistic = result.get("linguistic", {})
+            print(f"  Original:       {prep.get('original')}")
+            print(f"  Clean text:     {prep.get('clean_text')}")
+            print(f"  Tokens:         {prep.get('tokens')}")
+            print(f"  Processed text: {prep.get('processed_text')}")
+            print(f"  POS tags:       {linguistic.get('pos_tags')}")
+            print(f"  Entities:       {json.dumps(extraction.get('entities', []))}")
+            print(f"  Structured:     {json.dumps(extraction.get('structured_info', {}))}")
+            print(f"  Extracted info: {json.dumps(prep.get('extracted_info', {}))}")
             
 if __name__ == "__main__":
     main()

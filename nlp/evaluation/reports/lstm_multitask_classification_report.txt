@@ -1,0 +1,33 @@
+=== lstm_multitask - Department classification report (test split) ===
+Accuracy: 0.8500  Macro-F1: 0.8111
+
+                                    precision    recall  f1-score   support
+
+                   Debt Collection       0.86      0.83      0.85      4791
+       Credit Reporting & Disputes       0.89      0.85      0.87      4626
+          Mortgage & Housing Loans       0.92      0.94      0.93      3658
+                     Card Services       0.81      0.79      0.80      2365
+                Banking Operations       0.78      0.82      0.80      1703
+                     Student Loans       0.86      0.92      0.89      1330
+         Consumer & Personal Loans       0.71      0.75      0.73      1274
+Money Transfers & Digital Services       0.53      0.75      0.62       248
+
+                          accuracy                           0.85     19995
+                         macro avg       0.80      0.83      0.81     19995
+                      weighted avg       0.85      0.85      0.85     19995
+
+
+=== lstm_multitask - Urgency classification report (test split, heuristic-label target) ===
+Accuracy: 0.9362  Macro-F1: 0.8473
+NOTE: urgency labels are a heuristic proxy (nlp/labels/taxonomy.py), not verified ground truth.
+These numbers measure self-consistency with that heuristic, not real-world urgency accuracy.
+
+              precision    recall  f1-score   support
+
+         Low       0.99      0.98      0.98     14795
+      Medium       0.90      0.85      0.87      3482
+        High       0.63      0.74      0.68      1718
+
+    accuracy                           0.94     19995
+   macro avg       0.84      0.86      0.85     19995
+weighted avg       0.94      0.94      0.94     19995

@@ -99,3 +99,20 @@ venv.bak/
 # Large processed datasets — too big for GitHub, share directly instead
 datasets/processed/Consumer_Complaints_nlp_final.csv
 
+# Generated training artifacts — regenerate via `python -m nlp.training.prepare_data`
+datasets/train/
+datasets/validation/
+datasets/test/
+nlp/saved_models/*
+!nlp/saved_models/.gitkeep
+
+# Corrected NER columns (sidecar to the handoff CSV) — regenerate via
+# `python -m nlp.run_ner_refresh`. Derived data, and only usable alongside the
+# handoff CSV, which is itself shared outside git.
+datasets/processed/ner_orgs_corrected.csv
+
+# Runtime database — created by the running app from whatever is typed into the
+# UI. Versioning it would commit test/demo submissions and churn on every run.
+database/*.db
+database/*.db-journal
+
