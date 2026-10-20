@@ -75,6 +75,7 @@ only through `server/backend/`:
 - `notebooks/` — one-off exploration scripts, never imported by `server/`
 - `tests/` — automated tests spanning `client/` (browser e2e) and `server/` (unit)
 - `START.md` — setup guide for a teammate's fresh PC (keep in sync with README Setup)
+- `run.py` — one-command launcher (MongoDB check/start, free-port pick, then uvicorn); no app logic
 
 ### Key entry points
 - `server/nlp/pipeline.py` — `NLPPipeline.process()`, single-complaint NLP
@@ -85,7 +86,7 @@ only through `server/backend/`:
 - `server/nlp/prediction/quality.py` + `sanitize.py` — junk-input handling
 - `server/nlp/evaluation/evaluate.py` — test-set metrics and confusion matrices
 - `server/backend/main.py` — FastAPI app (also serves the UI)
-- Run the product: `python -m uvicorn server.backend.main:app --reload` → http://127.0.0.1:8000
+- Run the product: `python run.py` → http://127.0.0.1:8000 (starts `mongod` if needed, picks a free port; manual equivalent `python -m uvicorn server.backend.main:app --reload`)
 
 ## Current Status (update this table whenever a phase's status changes — this table IS the docs index)
 | Phase | Status | Doc |

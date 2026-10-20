@@ -173,7 +173,12 @@ process so the demo needs one command.
   deliberately not taken.
 
 ### Operations
-- Run: `python -m uvicorn server.backend.main:app --reload` → http://127.0.0.1:8000
+- Run: `python run.py` → http://127.0.0.1:8000. A launcher at the project
+  root (since 2026-10-21): pings MongoDB and, if it's local and down, starts
+  `mongod` on `server/database/mongo_data/` (stopping it on exit); moves to
+  the next free port if 8000 is taken; then calls `uvicorn.run()` with
+  reload watching only `server/` and `client/`. Manual equivalent:
+  `python -m uvicorn server.backend.main:app --reload`.
   Use `python -m uvicorn`, not bare `uvicorn`: on Windows pip installs
   console scripts into a user `Scripts\` folder that is often not on PATH.
 - `python -m server.nlp.training.status` — reports whether a training process is
@@ -247,6 +252,8 @@ Verified end to end on 2026-09-25:
 - The server must be restarted to pick up a newly selected production model.
 
 ## Changelog
+- 2026-10-21 — Added `run.py`, a one-command launcher (auto-starts
+  MongoDB, picks a free port).
 - 2026-10-21 — The five serving artifacts are now committed (whitelisted in
   `.gitignore`), so teammates no longer need the model files sent
   separately. Urgency offset restricted to readable text after live testing

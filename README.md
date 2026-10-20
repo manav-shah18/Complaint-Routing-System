@@ -129,7 +129,15 @@ The trained model ships with the repo: the five files the app serves from
 `production_model.json`, `calibration.json`, `urgency_adjustment.json` in
 `server/nlp/saved_models/`) are committed, so no training or file-sharing is
 needed. Every other checkpoint and training output stays local (gitignored).
-With MongoDB running:
+
+```bash
+python run.py
+```
+
+`run.py` starts a local `mongod` if MongoDB isn't already reachable (and
+stops it on Ctrl+C), moves to the next free port if 8000 is busy, then runs
+the server with auto-reload. Options: `--port N`, `--no-reload`. The manual
+equivalent, with MongoDB already running, is:
 
 ```bash
 python -m uvicorn server.backend.main:app --reload

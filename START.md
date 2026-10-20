@@ -1,7 +1,8 @@
 # Getting started
 
 How to get the Complaint Routing System running on your own PC. About 20
-minutes the first time, mostly downloads. You do **not** need to train
+minutes the first time, mostly downloads. After that, starting the app is
+just `python run.py`. You do **not** need to train
 anything: the trained model is in the repo.
 
 ## What you need first
@@ -49,15 +50,23 @@ or commit from before the models were added. Pull again on the right branch.
 From the project folder:
 
 ```bash
-python -m venv .venv
-
-# Windows (PowerShell)
-.\.venv\Scripts\Activate.ps1
-# macOS / Linux
-source .venv/bin/activate
-
 pip install -r requirements.txt
 ```
+
+> **A virtual environment (`.venv`) is optional.** It keeps this project's
+> packages separate from anything else on your PC. To use one, run these
+> *before* `pip install`:
+>
+> ```bash
+> python -m venv .venv
+> # Windows (PowerShell)
+> .\.venv\Scripts\Activate.ps1
+> # macOS / Linux
+> source .venv/bin/activate
+> ```
+>
+> If you use one, activate it again in every new terminal before
+> `python run.py`.
 
 Then the two language-data downloads the NLP pipeline needs:
 
@@ -69,7 +78,37 @@ python -c "import nltk; [nltk.download(p) for p in ['punkt','punkt_tab','average
 > On Windows, if PowerShell refuses to run `Activate.ps1`, run
 > `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then try again.
 
-## 3. Start MongoDB
+## 3. Run the app
+
+```bash
+python run.py
+```
+
+Open the address it prints, normally **http://127.0.0.1:8000**.
+
+`run.py` takes care of the usual problems for you:
+- **MongoDB not running?** It finds `mongod` and starts it (data in
+  `server/database/mongo_data/`), then stops it again when you press Ctrl+C.
+  If MongoDB is already running (e.g. installed as a Windows service), it
+  just uses that.
+- **Port 8000 busy?** It moves to the next free port and tells you which.
+
+Options: `python run.py --port 8080`, `python run.py --no-reload`.
+
+Once it's open:
+- The banner at the top should say **"Model ready: gru_multitask_rmsprop_big_noweights_seed7"**.
+- Click one of the example buttons, then **Route complaint**.
+- API docs are at http://127.0.0.1:8000/docs.
+
+**To watch complaints being saved:** open MongoDB Compass, connect to
+`mongodb://127.0.0.1:27017/`, then open `complaint_routing` → `complaints`.
+
+Your database starts empty. Complaint history is **per PC**: it isn't in
+git, and you won't see other people's saved complaints.
+
+### Running it by hand instead
+
+`run.py` only wraps these two steps. If you'd rather run them yourself:
 
 The app needs a MongoDB server at `mongodb://127.0.0.1:27017/`.
 
@@ -87,45 +126,36 @@ The app needs a MongoDB server at `mongodb://127.0.0.1:27017/`.
   `"C:\Program Files\MongoDB\Server\8.2\bin\mongod.exe"`.
   It does not restart by itself after a reboot, so run it again each time.
 
-Your database starts empty. Complaint history is **per PC**: it isn't in
-git, and you won't see other people's saved complaints.
-
-## 4. Run the app
+Then start the server:
 
 ```bash
 python -m uvicorn server.backend.main:app --reload
 ```
 
-Open **http://127.0.0.1:8000**.
-
-- The banner at the top should say **"Model ready: gru_multitask_rmsprop_big_noweights_seed7"**.
-- Click one of the example buttons, then **Route complaint**.
-- API docs are at http://127.0.0.1:8000/docs.
-
 Use `python -m uvicorn`, not plain `uvicorn`. On Windows plain `uvicorn` is
 often "not recognized".
 
-**To watch complaints being saved:** open MongoDB Compass, connect to
-`mongodb://127.0.0.1:27017/`, then open `complaint_routing` → `complaints`.
-
-## 5. (Optional) Check everything works
+## 4. (Optional) Check everything works
 
 ```bash
 python -m pytest -q
 ```
 
-Everything should pass. Tests need MongoDB running (step 3).
+Everything should pass. Tests need MongoDB running: start the app once with
+`python run.py`, or start `mongod` by hand as above.
 
 ## Something's wrong?
 
 | What you see | Cause | Fix |
 |---|---|---|
 | Banner says **"No trained model is loaded"** | Model files missing | Check step 1: the `.pt` file must exist and be ~18 MB. Then restart the server. |
-| Server won't start: `ServerSelectionTimeoutError` / "connection refused" on 27017 | MongoDB not running | Step 3 |
+| `run.py` says **"`mongod` was not found"** | MongoDB not installed, or installed somewhere unusual | Install MongoDB Community Server, or add its `bin` folder to PATH |
+| `run.py` says **"MongoDB failed to start"** | Usually another `mongod` already using the same data folder | Close the other one; details in `server/database/mongo_log/mongod.log` |
+| Server won't start: `ServerSelectionTimeoutError` / "connection refused" on 27017 (manual start only) | MongoDB not running | Use `python run.py`, or start `mongod` first |
 | `Can't find model 'en_core_web_md'` | spaCy download skipped | Step 2, the `spacy download` line |
 | `Resource punkt not found` (or similar NLTK error) | NLTK data skipped | Step 2, the `nltk.download` line |
-| `[Errno 10048]` / "address already in use" | Something else is on port 8000 | Close the other server, or add `--port 8001` and open http://127.0.0.1:8001 |
-| `'uvicorn' is not recognized` | Scripts folder not on PATH | Use `python -m uvicorn ...` |
+| `[Errno 10048]` / "address already in use" (manual start only) | Something else is on port 8000 | Use `python run.py` (it picks a free port), or add `--port 8001` |
+| `'uvicorn' is not recognized` | Scripts folder not on PATH | Use `python run.py`, or `python -m uvicorn ...` |
 | `ModuleNotFoundError: No module named 'server'` | Run from the wrong folder | `cd` into the project folder (the one with `START.md`) first |
 
 ## Before you change things
