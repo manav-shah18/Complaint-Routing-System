@@ -99,6 +99,36 @@ URGENCY_LEVELS: List[str] = ["Low", "Medium", "High"]
 urgency_to_index: Dict[str, int] = {name: i for i, name in enumerate(URGENCY_LEVELS)}
 index_to_urgency: Dict[int, str] = {i: name for i, name in enumerate(URGENCY_LEVELS)}
 
+# Spellings a human labeller may use for each level. Compared after
+# stripping and lower-casing, so "HIGH", " high ", "H" and "High" all mean
+# High. Deliberately a closed list: anything else is an error, not a guess.
+_URGENCY_ALIASES: Dict[str, str] = {
+    "low": "Low", "l": "Low",
+    "medium": "Medium", "med": "Medium", "m": "Medium",
+    "high": "High", "h": "High",
+}
+
+
+def normalize_urgency_label(value) -> Optional[str]:
+    """Map a hand-typed urgency label to its canonical level.
+
+    Returns None for a blank cell (row not labelled yet). Raises ValueError
+    on any other unrecognised value rather than silently dropping the row -
+    a typo like "Hihg" should be fixed in the file, not quietly lose a label.
+    """
+    if value is None or (isinstance(value, float) and value != value):  # None / NaN
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return _URGENCY_ALIASES[text.lower()]
+    except KeyError as e:
+        raise ValueError(
+            f"Unrecognised urgency label {value!r}. Use one of: "
+            f"{', '.join(URGENCY_LEVELS)} (any case) or L / M / H."
+        ) from e
+
 # Same intent family as information_extraction's URGENCY_KEYWORDS, but
 # matched against Issue/Sub-issue category text rather than complaint body —
 # these are the two or three CFPB issue *categories* that are inherently

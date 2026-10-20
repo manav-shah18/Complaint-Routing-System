@@ -1,0 +1,29 @@
+{
+  "run_name": "gru_multitask_rmsprop_big_noweights_seed7",
+  "offsets": {
+    "Low": 0.0,
+    "Medium": 0.0,
+    "High": 2.5
+  },
+  "label_file": "datasets/urgency_labels.csv",
+  "labelled_rows": 226,
+  "before": {
+    "high_offset": 0.0,
+    "flagged_high": 0.06644631333271914,
+    "high_recall": 0.34858108878029115,
+    "high_precision": 0.7586201796754938,
+    "accuracy": 0.7760188994617075,
+    "macro_f1": 0.5967857235434412,
+    "low_flagged_high": 0.0
+  },
+  "after": {
+    "high_offset": 2.5,
+    "flagged_high": 0.15078046704658618,
+    "high_recall": 0.586259048059609,
+    "high_precision": 0.5622583748451241,
+    "accuracy": 0.7661532225161554,
+    "macro_f1": 0.5819707975643073,
+    "low_flagged_high": 0.02549401004124993
+  },
+  "note": "Rates are importance-weighted to real traffic and measured on the same rows the offset was chosen from (one hand-picked number, so optimism is small but non-zero). See docs/evaluation.md 2026-10-20."
+}

@@ -8,20 +8,36 @@
 </head>
 <body>
 
-<header>
-  <h1>Complaint Routing System</h1>
-  <p class="sub">Type a customer complaint. The system runs the NLP pipeline, then the deep-learning model decides which department it goes to and how urgent it is.</p>
-  <p id="model-banner" class="banner">Checking backend…</p>
+<header class="site-header">
+  <div class="topbar">
+    <a class="brand" href="/" aria-label="Complaint Routing System home"><span class="brand-mark">CR</span><span>Complaint Routing</span></a>
+    <nav aria-label="Main navigation">
+      <a href="#submit">New complaint</a>
+      <a href="#queue">Review queue</a>
+      <a href="#history">History</a>
+    </nav>
+    <span class="product-tag">AI WORKSPACE</span>
+  </div>
+  <div class="hero">
+    <div>
+      <p class="eyebrow">CUSTOMER OPERATIONS / ROUTING DESK</p>
+      <h1>Complaint Routing System</h1>
+      <p class="sub">Turn customer feedback into a clear next step. Review the model’s routing, urgency, and supporting signals in one place.</p>
+    </div>
+    <p id="model-banner" class="banner" role="status" aria-live="polite">Checking backend…</p>
+  </div>
 </header>
 
 <main>
-  <section class="card">
-    <h2>1. Submit a complaint</h2>
-    <textarea id="complaint-input" rows="7"
+  <section id="submit" class="card composer-card">
+    <div class="section-heading"><div><p class="eyebrow">01 / INTAKE</p><h2>Submit a complaint</h2></div><span class="section-mark">01</span></div>
+    <label class="field-label" for="complaint-input">Complaint details</label>
+    <textarea id="complaint-input" rows="7" maxlength="20000" aria-describedby="input-hint"
       placeholder="Example: Wells Fargo has been calling me every day about a debt I already paid off. They refuse to verify the debt and this is affecting my credit report."></textarea>
+    <p id="input-hint" class="field-hint">Include the company, issue, and what happened. 10–20,000 characters.</p>
 
     <div class="row">
-      <button id="predict-btn" class="primary">Route complaint</button>
+      <button id="predict-btn" class="primary"><span>Route complaint</span><span aria-hidden="true">→</span></button>
       <label class="checkbox">
         <input type="checkbox" id="save-checkbox" checked>
         Save to database
@@ -40,7 +56,7 @@
     <p id="loading-box" class="loading hidden">Processing complaint…</p>
   </section>
 
-  <section id="results" class="hidden">
+  <section id="results" class="hidden" aria-live="polite">
 
     <div class="card decision">
       <h2>Routing decision</h2>
@@ -113,7 +129,7 @@
     </div>
   </section>
 
-  <section class="card">
+  <section id="queue" class="card">
     <div class="row space-between">
       <h2>Review queue</h2>
       <button id="refresh-queue" class="secondary">Refresh</button>
@@ -134,7 +150,7 @@
     </table>
   </section>
 
-  <section class="card">
+  <section id="history" class="card">
     <div class="row space-between">
       <h2>Complaint history</h2>
       <button id="refresh-history" class="secondary">Refresh</button>

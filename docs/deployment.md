@@ -23,15 +23,27 @@ The single place where NLP, the models, and routing are wired together.
 - `ComplaintRoutingService.__init__` loads checkpoints, vocabulary and
   spaCy/NLTK resources **once**; `get_service()` is a process-wide singleton
   so the API never reloads per request.
-- **Composite serving.** The department and urgency heads peak on different
-  architectures, so the service loads the best model for each and runs both
-  (department from `lstm_multitask`, urgency from `gru_multitask` — see
-  `docs/evaluation.md`). Both are sequence models over the same vocabulary,
-  so one input tensor is built and shared; the composite costs one extra
-  forward pass. `_resolve_runs()` reads the composite or single-model form of
+- **One model serves both heads**: `gru_multitask_rmsprop_big_noweights_seed7`,
+  named in `production_model.json` (why: `docs/evaluation.md`). Composite
+  serving (a different run per head, sharing one input tensor) is still
+  supported: `_resolve_runs()` reads the composite or single-model form of
   `production_model.json`, and falls back through
   `gru_multitask → lstm_multitask → gru → lstm → ffnn` if that file is absent,
   so the service still works on a partially-trained project.
+- **Urgency High offset** (since 2026-10-20). `urgency_adjustment.json` adds
+  +2.5 to the High logit, chosen against human labels to stop the model
+  under-calling High (`docs/evaluation.md`). Applied only when its `run_name`
+  matches the served urgency model, and only to readable text (enough words,
+  mostly recognised) — on gibberish it manufactured High urgency, and the
+  review queue sorts by urgency. Department output is never touched.
+  Reported in `model_info.urgency_offsets`.
+- **Serving artifacts are in git** (since 2026-10-21) so a clone runs
+  without hand-copying files: the served checkpoint, `vocab.json`,
+  `production_model.json`, `calibration.json` and `urgency_adjustment.json`
+  are whitelisted in `.gitignore`. Every other checkpoint, log and training
+  output stays local. Switching the served model means whitelisting the new
+  checkpoint (~19 MB) — commit only what is served, since binaries stay in
+  history forever.
 - `predict(text)` runs `NLPPipeline` → gibberish stripping → model(s) →
   softmax → quality gate → `route_complaint()`, returning one
   JSON-serializable dict with the routing decision, every NLP step's output
@@ -150,6 +162,15 @@ process so the demo needs one command.
   and the words the attention layer weighted most heavily.
 - **History table** of saved complaints.
 - Loading and error states; talks only to the backend API.
+- **Visual refresh by Vishakha (2026-10-13, branch `vishakha`), adopted
+  2026-10-20**: new header/navigation, responsive layout, section anchors,
+  ARIA live regions, and one `apiRequest()` helper that turns every non-2xx
+  response into a readable error. Only the three `client/` files were taken
+  from that branch; it works against the existing API unchanged (it reads
+  `/health`'s `model_load_error` if present and falls back if not). The
+  branch's `requirements.txt` edit (duplicate pins, conflicting `pandas`)
+  and a stale top-level `nlp/` folder from an old `uat` merge were
+  deliberately not taken.
 
 ### Operations
 - Run: `python -m uvicorn server.backend.main:app --reload` → http://127.0.0.1:8000
@@ -226,6 +247,12 @@ Verified end to end on 2026-09-25:
 - The server must be restarted to pick up a newly selected production model.
 
 ## Changelog
+- 2026-10-21 — The five serving artifacts are now committed (whitelisted in
+  `.gitignore`), so teammates no longer need the model files sent
+  separately. Urgency offset restricted to readable text after live testing
+  showed gibberish being pushed to High.
+- 2026-10-20 — Adopted Vishakha's UI refresh (client files only). Service
+  applies the human-label urgency offset (`urgency_adjustment.json`).
 - 2026-09-27 — Full-system audit and hardening pass. Fixed a server crash on
   out-of-range complaint IDs, a confidence-gate cache bug, an ASCII-only input
   check that falsely rejected non-English complaints, and model selection

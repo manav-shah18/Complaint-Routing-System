@@ -84,12 +84,44 @@ def build_sample(n: int, output: str) -> None:
     print("\nThe heuristic's own label is deliberately not included, so it cannot anchor you.")
 
 
+def load_human_labels(label_file: str) -> pd.DataFrame:
+    """
+    Reads a hand-labelled file with `human_urgency` normalised to Low/Medium/High.
+
+    Blank cells become None (not labelled yet). Any unrecognised value stops
+    with the offending row numbers, so a typo can't silently drop a label.
+    Extra columns a labeller added (notes etc.) are ignored.
+    """
+    labels = pd.read_csv(label_file, dtype={"human_urgency": str}, keep_default_na=False)
+    labels = labels[["Complaint ID", "complaint_text", "human_urgency"]].copy()
+
+    normalised, bad_rows = [], []
+    for i, value in enumerate(labels["human_urgency"]):
+        try:
+            normalised.append(taxonomy.normalize_urgency_label(value))
+        except ValueError:
+            normalised.append(None)
+            bad_rows.append(f"row {i + 2}: {value!r}")  # +2 = header line + 1-based
+    if bad_rows:
+        raise SystemExit(
+            f"Unrecognised urgency labels in {label_file} - fix these and re-run:\n  "
+            + "\n  ".join(bad_rows)
+            + f"\nAccepted: {', '.join(taxonomy.URGENCY_LEVELS)} (any case) or L / M / H; blank = not labelled."
+        )
+
+    labels["human_urgency"] = normalised
+    duplicated = labels["Complaint ID"].duplicated()
+    if duplicated.any():
+        raise SystemExit(f"Duplicate Complaint IDs in {label_file}: {labels['Complaint ID'][duplicated].tolist()}")
+    return labels
+
+
 def score(label_file: str) -> None:
     """Compare the heuristic (and optionally the model) against human labels."""
     from sklearn.metrics import accuracy_score, classification_report
 
-    labels = pd.read_csv(label_file)
-    labelled = labels[labels["human_urgency"].astype(str).str.strip().isin(taxonomy.URGENCY_LEVELS)]
+    labels = load_human_labels(label_file)
+    labelled = labels[labels["human_urgency"].notna()]
 
     if labelled.empty:
         raise SystemExit(

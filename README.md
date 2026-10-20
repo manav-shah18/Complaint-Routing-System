@@ -121,7 +121,15 @@ python -m server.database.migrate_sqlite_to_mongo
 
 ## Running the product
 
-If you already have a trained model in `server/nlp/saved_models/`:
+**New to the project? Follow [START.md](START.md)**, a step-by-step setup
+for a fresh PC.
+
+The trained model ships with the repo: the five files the app serves from
+(`gru_multitask_rmsprop_big_noweights_seed7_best.pt`, `vocab.json`,
+`production_model.json`, `calibration.json`, `urgency_adjustment.json` in
+`server/nlp/saved_models/`) are committed, so no training or file-sharing is
+needed. Every other checkpoint and training output stays local (gitignored).
+With MongoDB running:
 
 ```bash
 python -m uvicorn server.backend.main:app --reload
@@ -294,11 +302,21 @@ Sequence models beat the feedforward baseline by ~14 points, because word
 order matters: an averaged sentence vector cannot tell "did not receive my
 refund" from "received my refund".
 
-**The shipped system uses two models at once.** The department and urgency
-heads peak on different architectures, so it serves the best of each:
-department from the BiLSTM multi-task model, urgency from the BiGRU
-multi-task model (worth +3.5 urgency points). Both share one input tensor, so
-this costs a single extra forward pass. See `docs/evaluation.md`.
+**The shipped system uses one model for both heads:**
+`gru_multitask_rmsprop_big_noweights_seed7`, a multi-task BiGRU trained with
+RMSprop and no class weights. It scores **0.8328 department macro-F1** on the
+test split, significantly better than every earlier model in both
+significance tests. The table above is the original 2026-09-25 comparison;
+the full experiment history is in `docs/evaluation.md`.
+
+**Urgency against real people.** The urgency numbers above measure agreement
+with the keyword rule the model was trained on. Against 226 complaints
+labelled by hand, the served model agrees 64.6% of the time and, weighted to
+real traffic, catches only 35% of complaints a person calls High. Retraining
+on 226 labels never beat it, so serving adds a fixed shift toward High
+instead: urgent-complaint recall rises to **~59%** (95% CI 0.45-0.74) for a
+1-point accuracy cost, with department routing unchanged. Reproduce or
+change it with `python -m server.nlp.evaluation.urgency_adjustment`.
 
 Optimizer comparison on the baseline: **Adam 0.6716 > RMSprop 0.6424 >
 SGD 0.5881**.
@@ -314,24 +332,27 @@ before it reaches one:
   not.
 - **Anything still doubtful goes to "Human Review"** rather than a
   department - too few words, too many unrecognised words, or confidence
-  below 0.50 (below which the model is right only ~35% of the time). The
-  model's own guess is kept and shown as a suggestion.
+  below 0.57 (measured per model during calibration: below it the served
+  model is right only ~47% of the time). The model's own guess is kept and
+  shown as a suggestion.
 
 ## Known limitations
 
-1. **Urgency labels are heuristic, not ground truth.** CFPB data has no
-   urgency field. Urgency is derived by a keyword/category rule
-   (`server/nlp/labels/taxonomy.py`). Any urgency accuracy number measures
-   agreement with that rule — *not* real-world urgency correctness. Treat it
-   as a demonstration of multi-task learning, not a validated urgency model.
+1. **Urgency is the weakest part.** CFPB data has no urgency field, so the
+   model learned from a keyword/category rule (`server/nlp/labels/taxonomy.py`).
+   Checked against 226 human labels it agrees ~63% of the time; it still
+   misses many legal-threat complaints ("threatened to sue", "foreclosure")
+   that a person would call High. Several hundred more human labels, drawn
+   from the train split, are what would improve it - see `docs/evaluation.md`.
 2. **Department labels come from CFPB's own `Product` field**, which reflects
    how CFPB categorised the complaint, not necessarily how an individual
    company would route it internally.
 3. **Named-entity recognition is off-the-shelf spaCy.** ALL-CAPS emphasis
    words are now filtered out (see `server/nlp/ner/ner_model.py`), but occasional
    odd entity spans still appear on unusual formatting.
-4. **Confidence scores are softmax outputs, not calibrated probabilities.**
-   A 0.85 does not mean "right 85% of the time".
+4. **Only department confidence is calibrated.** Temperature scaling makes a
+   0.85 department confidence mean "right ~85% of the time". Urgency
+   confidence is not calibrated, and the High shift moves it further.
 5. **`has_order_id` almost never fires** (15 rows in 200K). CFPB complaints
    are about loans and credit, not retail orders.
 6. **The demo is not hardened for production** — CORS is open, there is no

@@ -336,8 +336,51 @@ product decision, not a measurement.
   this: `sample` draws a stratified 300-complaint sample (equal-sized strata,
   so rare High cases are actually represented, with the heuristic's own label
   hidden so it cannot anchor the labeller), and `score` then measures both
-  the heuristic and the model against the human labels. A sample is already
-  written to `datasets/urgency_labels.csv` and is waiting for a human.
+  the heuristic and the model against the human labels. **Partly closed
+  2026-10-20** - see "Urgency against human labels" below; 226 labels are
+  enough to measure the model but not yet enough to improve it.
+- **Urgency against human labels (2026-10-20).** 226 of the 299 sampled
+  test-split complaints are labelled (91 Low / 53 Medium / 82 High; the last
+  73 rows are blank). Labels are normalised by
+  `taxonomy.normalize_urgency_label` (any case, or L/M/H; unknown values stop
+  the run with the row number instead of being dropped).
+  - The labels are genuinely independent of the heuristic: 64.2% agreement,
+    Cohen's kappa 0.46. The rule's biggest error is under-calling High
+    (29 of 82 human-High complaints get Medium).
+  - Served model vs human: accuracy 0.646, macro-F1 0.63; High recall only
+    0.51. The 0.889 urgency macro-F1 in the table above is agreement with the
+    rule, not with people.
+  - Learning from the labels was tried and **not adopted**, all scored by
+    5-fold CV x 10 repeats on the human labels: re-fitting only the urgency
+    layer on the frozen model 0.605 (nested CV; current head 0.630, refit won
+    7/20 folds); bag-of-words on the labels alone 0.49-0.52; best stacked
+    model (category + keywords + model output + text) 0.65 +-0.06, i.e. within
+    noise and best-of-16. A learning curve (fixed 56-row holdout) shows the
+    gap closing as labels grow (-0.026 at 80 rows, -0.005 at 170) but not
+    crossing zero within 226, so more labels - drawn from the train split, not
+    test - are the next step, not more modelling.
+  - **The sample is not representative of traffic**: it has equal thirds per
+    heuristic class, while real traffic is 74% heuristic-Low. Fitted or scored
+    naively it over-states High. All rates below are importance-weighted back
+    to the real mix. Weighted, the served model catches only **0.35** of
+    complaints a human calls High (~14.5% of traffic), mostly heuristic-Medium
+    complaints that humans call High.
+  - A bias-only correction (2 free numbers, nested CV) was neutral: +0.005
+    weighted macro-F1, better in 50/100 folds, worse in 30. Not a gain.
+  - **Adopted: a fixed +2.5 offset on the High logit**, a product decision
+    taken from the trade-off table, not a score-maximising fit. It flags
+    15.1% of traffic High (close to the 14.5% humans would), High recall
+    0.35 -> 0.59 (95% CI 0.45-0.74), High precision 0.76 -> 0.56, accuracy
+    0.776 -> 0.766, 2.5% of truly-Low complaints escalated. Department
+    routing is unchanged (tested). Written by
+    `python -m server.nlp.evaluation.urgency_adjustment` to
+    `server/nlp/saved_models/urgency_adjustment.json` and applied by the
+    prediction service only when its `run_name` matches the served urgency
+    model, and only to readable text (enough words, mostly recognised) -
+    otherwise gibberish was pushed to High and, since the review queue sorts
+    by urgency, jumped ahead of real complaints. `--dry-run` reprints the
+    table; `--high-offset` picks another point. Caveat: measured on the same 226 rows the offset was chosen from
+    (one hand-picked number, so the optimism is small but real).
 - ~~Confidence is not calibrated~~ **Done** - temperature scaling applied,
   expected calibration error 0.0454 -> 0.0104. See above.
 - The smallest department (Money Transfers) would benefit from oversampling or
@@ -346,6 +389,13 @@ product decision, not a measurement.
   models are statistically tied.
 
 ## Changelog
+- 2026-10-20 - Scored urgency against 226 human labels (model accuracy
+  0.646 vs 0.889 against the heuristic). Tried learning from the labels;
+  nothing beat the served model beyond noise. Found the label sample is
+  stratified, so added importance weighting; real-traffic High recall is
+  0.35. Served urgency now has a +2.5 High offset (High recall 0.35 -> 0.59,
+  department unchanged). Label loading normalises case/abbreviations and
+  rejects typos.
 - 2026-09-25 - Added confidence calibration (temperature scaling, ECE
   0.0454 -> 0.0104) and significance testing (bootstrap + McNemar), which
   established that the sequence models are statistically tied. Added the

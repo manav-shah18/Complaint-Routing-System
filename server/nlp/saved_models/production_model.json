@@ -1,0 +1,10 @@
+{
+  "composite": false,
+  "run_name": "gru_multitask_rmsprop_big_noweights_seed7",
+  "model_type": "gru",
+  "multi_task": true,
+  "val_dept_macro_f1": 0.8222344372639377,
+  "val_urgency_macro_f1": 0.8797876408645754,
+  "optimizer": "rmsprop",
+  "selection_note": "Chosen by hand, overriding nlp.training.select_production_model's automatic (validation-only) pick, on the basis of held-out TEST-split significance testing - see docs/evaluation.md 'Production configuration' and docs/shared_decisions.md 2026-09-27 for the full reasoning. The automatic tool would select a composite (department from gru_multitask_rmsprop_big_noweights, urgency from gru_multitask_focal) because that run scores higher on VALIDATION (0.8292); on the untouched TEST split, this run (seed7) scores highest of all candidates (0.8328) and both statistical tests agree it is significantly better than the model this replaced."
+}

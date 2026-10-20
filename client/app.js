@@ -22,6 +22,23 @@ function pct(value) {
   return (value * 100).toFixed(1) + "%";
 }
 
+async function apiRequest(path, options) {
+  const response = await fetch(API + path, options);
+  let data;
+  try {
+    data = await response.json();
+  } catch (_err) {
+    data = {};
+  }
+  if (!response.ok) {
+    const detail = Array.isArray(data.detail)
+      ? data.detail.map((item) => item.msg).join("; ")
+      : data.detail;
+    throw new Error(detail || `Request failed (${response.status}). Please try again.`);
+  }
+  return data;
+}
+
 function chip(text, cssClass, tag) {
   const span = document.createElement("span");
   span.className = "chip" + (cssClass ? " " + cssClass : "");
@@ -250,16 +267,17 @@ function renderHistory(payload) {
 async function loadHealth() {
   const banner = el("model-banner");
   try {
-    const res = await fetch(API + "/health");
-    const data = await res.json();
+    const data = await apiRequest("/health");
     if (data.model_loaded) {
       const info = data.model_info || {};
       banner.textContent =
-        "Model ready: " + info.run_name + " — " + data.departments.length + " departments, " +
+        "Model ready: " + (info.run_name || "trained model") + " — " + data.departments.length + " departments, " +
         data.database_complaints + " complaints stored.";
       banner.classList.remove("bad");
     } else {
-      banner.textContent = "No trained model is loaded. Train one, then restart the server.";
+      banner.textContent = data.model_load_error
+        ? "Model unavailable: " + data.model_load_error
+        : "No trained model is loaded. Check the model setup, then restart the server.";
       banner.classList.add("bad");
     }
   } catch (err) {
@@ -289,20 +307,11 @@ async function submitComplaint() {
   setHidden(el("results"), true);
 
   try {
-    const res = await fetch(API + endpoint, {
+    const data = await apiRequest(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ complaint: text }),
     });
-
-    const data = await res.json();
-
-    if (!res.ok) {
-      const detail = Array.isArray(data.detail)
-        ? data.detail.map((d) => d.msg).join("; ")
-        : data.detail || "Something went wrong.";
-      throw new Error(detail);
-    }
 
     renderResult(data);
     if (endpoint === "/complaints") {
@@ -331,16 +340,19 @@ function historyQuery() {
 }
 
 async function loadHistory() {
+  const empty = el("history-empty");
+  empty.textContent = "Loading complaint history…";
+  setHidden(empty, false);
   try {
-    const res = await fetch(API + "/complaints?" + historyQuery());
-    const data = await res.json();
+    const data = await apiRequest("/complaints?" + historyQuery());
     renderHistory(data);
     if (data.total === 0) {
-      el("history-empty").textContent = "No complaints match these filters.";
+      empty.textContent = "No complaints match these filters.";
     }
   } catch (err) {
-    el("history-empty").textContent = "Could not load history: " + err.message;
-    setHidden(el("history-empty"), false);
+    empty.textContent = "Could not load history: " + err.message;
+    setHidden(empty, false);
+    setHidden(el("history-table"), true);
   }
 }
 
@@ -435,15 +447,11 @@ function renderQueue(payload) {
 async function setStatus(complaintId, nextStatus, button) {
   button.disabled = true;
   try {
-    const res = await fetch(API + "/complaints/" + complaintId + "/status", {
+    await apiRequest("/complaints/" + complaintId + "/status", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ routing_status: nextStatus }),
     });
-    if (!res.ok) {
-      const data = await res.json();
-      throw new Error(data.detail || "Could not update status.");
-    }
     await loadQueue();
     await loadHistory();
   } catch (err) {
@@ -455,22 +463,26 @@ async function setStatus(complaintId, nextStatus, button) {
 }
 
 async function loadQueue() {
+  const queueEmpty = el("queue-empty");
+  queueEmpty.textContent = "Loading review queue…";
+  setHidden(queueEmpty, false);
   try {
-    const [summaryRes, queueRes] = await Promise.all([
-      fetch(API + "/queue/summary"),
-      fetch(API + "/complaints?status=needs_review&sort=priority&limit=25"),
+    const [summary, queue] = await Promise.all([
+      apiRequest("/queue/summary"),
+      apiRequest("/complaints?status=needs_review&sort=priority&limit=25"),
     ]);
-    renderQueueStats(await summaryRes.json());
-    renderQueue(await queueRes.json());
+    renderQueueStats(summary);
+    renderQueue(queue);
   } catch (err) {
-    el("queue-empty").textContent = "Could not load the queue: " + err.message;
-    setHidden(el("queue-empty"), false);
+    queueEmpty.textContent = "Could not load the queue: " + err.message;
+    setHidden(queueEmpty, false);
+    setHidden(el("queue-table"), true);
   }
 }
 
 async function loadDepartments() {
   try {
-    const data = await (await fetch(API + "/health")).json();
+    const data = await apiRequest("/health");
     const select = el("filter-department");
     (data.departments || []).concat(["Human Review"]).forEach((name) => {
       const option = document.createElement("option");

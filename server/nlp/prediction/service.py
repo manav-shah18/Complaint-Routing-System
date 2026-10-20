@@ -13,6 +13,7 @@ single instance at startup), not per request.
 """
 
 import json
+import math
 import os
 from typing import Any, Dict, List, Optional
 
@@ -32,6 +33,7 @@ from server.nlp.routing_logic.router import route_complaint
 SAVED_MODELS_DIR = "server/nlp/saved_models"
 PRODUCTION_CONFIG = os.path.join(SAVED_MODELS_DIR, "production_model.json")
 CALIBRATION_CONFIG = os.path.join(SAVED_MODELS_DIR, "calibration.json")
+URGENCY_ADJUSTMENT_FILE = "urgency_adjustment.json"
 
 # Preference order used when no production_model.json has been written yet.
 # Best-performing architectures first; the FFNN baseline is the last resort
@@ -79,6 +81,15 @@ class ComplaintRoutingService:
             self.urgency_model_type = self.model_type
             self.multi_task = dept_is_multitask
             self.urgency_run_name = department_run if dept_is_multitask else None
+
+        # Per-level offsets added to the urgency logits, chosen against human
+        # labels by nlp/evaluation/urgency_adjustment.py. Unlike temperature,
+        # this DOES move the argmax - deliberately, toward High, because the
+        # heuristic the head was trained on under-calls High. Only applied to
+        # the run it was fitted for, and only to readable text (see predict).
+        self.urgency_offsets = load_urgency_offsets(
+            os.path.join(self.saved_models_dir, URGENCY_ADJUSTMENT_FILE), self.urgency_run_name
+        )
 
     def _resolve_runs(self, run_name: Optional[str]):
         """Returns (department_run, urgency_run_or_None)."""
@@ -150,6 +161,7 @@ class ComplaintRoutingService:
             "department_model": self.run_name,
             "urgency_model": self.urgency_run_name,
             "composite": self.urgency_model is not None,
+            "urgency_offsets": self.urgency_offsets,
         }
 
     def _run_model(self, nlp_result: Dict[str, Any]):
@@ -268,6 +280,14 @@ class ComplaintRoutingService:
             removed_gibberish=removed_gibberish,
         )
 
+        # The High offset corrects how the model reads REAL complaints. On
+        # junk (too few words, mostly unrecognised) it would just manufacture
+        # High urgency - and the review queue sorts by urgency, so junk would
+        # jump ahead of genuine complaints. Low department confidence alone
+        # does not block it: an ambiguous-department complaint is still real.
+        if urgency_probs is not None and self.urgency_offsets is not None and is_readable_text(quality):
+            urgency_probs = apply_urgency_offsets(urgency_probs, self.urgency_offsets)
+
         routing = route_complaint(
             department_probs=department_probs,
             urgency_probs=urgency_probs,
@@ -318,6 +338,38 @@ class ComplaintRoutingService:
             "input_quality": quality["quality"],
             "complaint_id": None,
         }
+
+
+def load_urgency_offsets(path: str, urgency_run_name: Optional[str]) -> Optional[List[float]]:
+    """
+    Returns the [Low, Medium, High] logit offsets in `path`, or None.
+
+    None when there is no file, no urgency head, or the file was fitted for a
+    different run - offsets fitted on one model's logits mean nothing on
+    another's, so a stale file is ignored rather than applied.
+    """
+    if urgency_run_name is None or not os.path.exists(path):
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        adjustment = json.load(f)
+    if adjustment.get("run_name") != urgency_run_name:
+        return None
+    offsets = [float(adjustment["offsets"][level]) for level in taxonomy.URGENCY_LEVELS]
+    return offsets
+
+
+def apply_urgency_offsets(probs: List[float], offsets: List[float]) -> List[float]:
+    """Adds `offsets` to the logits behind `probs` (softmax(z + b) == p * e^b, renormalised)."""
+    weighted = [p * math.exp(b) for p, b in zip(probs, offsets)]
+    total = sum(weighted)
+    return [w / total for w in weighted]
+
+
+def is_readable_text(quality: Dict[str, Any]) -> bool:
+    """True unless the quality gate found too few words or mostly unrecognised ones."""
+    signals = quality["quality"]
+    return (signals["token_count"] >= signals["thresholds"]["min_usable_tokens"]
+            and signals["oov_ratio"] < signals["thresholds"]["max_oov_ratio"])
 
 
 _service: Optional[ComplaintRoutingService] = None

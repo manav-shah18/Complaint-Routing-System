@@ -69,6 +69,52 @@ def test_urgency_handles_missing_issue_fields():
     assert taxonomy.compute_urgency_label(None, None, False, 0) == "Low"
 
 
+# ------------------------------------------------------- human urgency labels
+
+@pytest.mark.parametrize("raw, expected", [
+    ("High", "High"), ("high", "High"), ("HIGH", "High"), ("H", "High"), ("h", "High"), (" High ", "High"),
+    ("Medium", "Medium"), ("medium", "Medium"), ("MEDIUM", "Medium"), ("M", "Medium"), ("Med", "Medium"),
+    ("Medium ", "Medium"),
+    ("Low", "Low"), ("low", "Low"), ("LOW", "Low"), ("L", "Low"),
+])
+def test_human_urgency_spellings_normalise_to_one_level(raw, expected):
+    assert taxonomy.normalize_urgency_label(raw) == expected
+
+
+@pytest.mark.parametrize("blank", ["", "   ", None, float("nan")])
+def test_blank_human_urgency_means_not_labelled(blank):
+    assert taxonomy.normalize_urgency_label(blank) is None
+
+
+@pytest.mark.parametrize("typo", ["Hihg", "urgent", "2", "Low/Medium"])
+def test_unrecognised_human_urgency_raises_instead_of_being_dropped(typo):
+    with pytest.raises(ValueError):
+        taxonomy.normalize_urgency_label(typo)
+
+
+def test_label_file_loader_normalises_and_ignores_note_columns(tmp_path):
+    from server.nlp.evaluation.urgency_labelling import load_human_labels
+
+    path = tmp_path / "labels.csv"
+    path.write_text(
+        "Complaint ID,complaint_text,human_urgency,notes\n"
+        "1,a,HIGH,some note\n2,b,h,\n3,c,medium ,\n4,d,L,\n5,e,,\n",
+        encoding="utf-8",
+    )
+    labels = load_human_labels(str(path))
+    assert list(labels.columns) == ["Complaint ID", "complaint_text", "human_urgency"]
+    assert labels["human_urgency"].tolist() == ["High", "High", "Medium", "Low", None]
+
+
+def test_label_file_loader_reports_the_bad_row(tmp_path):
+    from server.nlp.evaluation.urgency_labelling import load_human_labels
+
+    path = tmp_path / "labels.csv"
+    path.write_text("Complaint ID,complaint_text,human_urgency\n1,a,High\n2,b,Hihg\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="row 3: 'Hihg'"):
+        load_human_labels(str(path))
+
+
 # ------------------------------------------------------------------- routing
 
 def _even_department_probs():
