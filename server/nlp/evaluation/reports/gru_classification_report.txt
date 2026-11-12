@@ -1,0 +1,17 @@
+=== gru - Department classification report (test split) ===
+Accuracy: 0.8497  Macro-F1: 0.8088
+
+                                    precision    recall  f1-score   support
+
+                   Debt Collection       0.87      0.82      0.84      4791
+       Credit Reporting & Disputes       0.90      0.85      0.88      4626
+          Mortgage & Housing Loans       0.93      0.94      0.93      3658
+                     Card Services       0.80      0.81      0.80      2365
+                Banking Operations       0.77      0.83      0.80      1703
+                     Student Loans       0.84      0.93      0.88      1330
+         Consumer & Personal Loans       0.68      0.76      0.72      1274
+Money Transfers & Digital Services       0.58      0.65      0.62       248
+
+                          accuracy                           0.85     19995
+                         macro avg       0.80      0.82      0.81     19995
+                      weighted avg       0.85      0.85      0.85     19995

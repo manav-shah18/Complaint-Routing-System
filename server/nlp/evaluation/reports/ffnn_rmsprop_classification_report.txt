@@ -1,0 +1,17 @@
+=== ffnn_rmsprop - Department classification report (test split) ===
+Accuracy: 0.7190  Macro-F1: 0.6424
+
+                                    precision    recall  f1-score   support
+
+                   Debt Collection       0.74      0.76      0.75      4791
+       Credit Reporting & Disputes       0.81      0.73      0.77      4626
+          Mortgage & Housing Loans       0.79      0.87      0.83      3658
+                     Card Services       0.72      0.59      0.65      2365
+                Banking Operations       0.70      0.61      0.65      1703
+                     Student Loans       0.55      0.81      0.65      1330
+         Consumer & Personal Loans       0.46      0.40      0.43      1274
+Money Transfers & Digital Services       0.33      0.50      0.40       248
+
+                          accuracy                           0.72     19995
+                         macro avg       0.64      0.66      0.64     19995
+                      weighted avg       0.73      0.72      0.72     19995

@@ -1,5 +1,43 @@
+# Complaint Routing System — full dependency set.
+#
+# Install:  pip install -r requirements.txt
+#
+# Two extra downloads are NOT pip packages and must be fetched separately
+# (see README.md "Setup"):
+#   python -m spacy download en_core_web_md
+#   python -c "import nltk; [nltk.download(p) for p in ['punkt','punkt_tab','averaged_perceptron_tagger_eng','stopwords','wordnet','omw-1.4']]"
+#
+# Tip (Windows): activate the virtual environment with
+#   .\.venv\Scripts\Activate.ps1
+
+# --- NLP pipeline (preprocessing, POS tagging, NER, embeddings) ---
 beautifulsoup4==4.14.3
 contractions==0.1.73
-emoji==2.15.0
-nltk==3.9.2
-pandas==2.3.3
+emoji==2.16.0
+nltk==3.10.2
+spacy==3.8.16
+
+# --- Data handling ---
+numpy==2.3.5
+pandas==3.0.0
+
+# --- Deep learning, training and evaluation ---
+# CPU works; for GPU install the CUDA build from https://pytorch.org
+torch==2.11.0
+scikit-learn==1.8.0
+matplotlib==3.10.8
+
+# --- Backend API ---
+fastapi==0.138.0
+uvicorn[standard]==0.49.0
+pydantic==2.13.4
+
+# --- Database ---
+# MongoDB (replaced SQLite 2026-09-27 - see docs/system_audit_report_2.md).
+# Requires a local mongod running (README.md Setup); MongoDB Compass can then
+# connect to the same address to watch the "complaint_routing" database live.
+pymongo==4.16.0
+
+# --- Tests ---
+pytest==9.0.3
+httpx==0.28.1

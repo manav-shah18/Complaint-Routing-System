@@ -1,0 +1,17 @@
+=== gru_rmsprop - Department classification report (test split) ===
+Accuracy: 0.8524  Macro-F1: 0.8117
+
+                                    precision    recall  f1-score   support
+
+                   Debt Collection       0.84      0.86      0.85      4791
+       Credit Reporting & Disputes       0.91      0.83      0.87      4626
+          Mortgage & Housing Loans       0.93      0.94      0.94      3658
+                     Card Services       0.83      0.79      0.81      2365
+                Banking Operations       0.83      0.79      0.81      1703
+                     Student Loans       0.84      0.93      0.88      1330
+         Consumer & Personal Loans       0.68      0.78      0.72      1274
+Money Transfers & Digital Services       0.51      0.77      0.61       248
+
+                          accuracy                           0.85     19995
+                         macro avg       0.80      0.84      0.81     19995
+                      weighted avg       0.86      0.85      0.85     19995

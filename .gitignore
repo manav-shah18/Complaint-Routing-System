@@ -96,3 +96,42 @@ venv.bak/
 .vscode/
 .idea/
 
+# Large processed datasets — too big for GitHub, share directly instead
+datasets/processed/Consumer_Complaints_nlp_final.csv
+
+# Generated training artifacts — regenerate via `python -m server.nlp.training.prepare_data`
+datasets/train/
+datasets/validation/
+datasets/test/
+server/nlp/saved_models/*
+!server/nlp/saved_models/.gitkeep
+
+# ...except the files the running app serves from, so a clone works without
+# hand-copied model files (2026-10-21). Everything else in saved_models/ -
+# experiment checkpoints, logs, progress files - stays local. When the served
+# model changes, swap the checkpoint name below; don't un-ignore the folder
+# (binaries stay in git history forever, ~19 MB each).
+!server/nlp/saved_models/gru_multitask_rmsprop_big_noweights_seed7_best.pt
+!server/nlp/saved_models/vocab.json
+!server/nlp/saved_models/production_model.json
+!server/nlp/saved_models/calibration.json
+!server/nlp/saved_models/urgency_adjustment.json
+
+# Corrected NER columns (sidecar to the handoff CSV) — regenerate via
+# `python -m server.nlp.run_ner_refresh`. Derived data, and only usable alongside
+# the handoff CSV, which is itself shared outside git.
+datasets/processed/ner_orgs_corrected.csv
+
+# Runtime database — created by the running app from whatever is typed into the
+# UI. Versioning it would commit test/demo submissions and churn on every run.
+# The .db/.db-journal rules are the old SQLite files, kept so a pre-migration
+# checkout doesn't accidentally get committed later.
+server/database/*.db
+server/database/*.db-journal
+
+# Local MongoDB server (2026-09-27 migration), started directly rather than as
+# a Windows service — see docs/system_audit_report_2.md. Its on-disk data and
+# logs are runtime state, never source.
+server/database/mongo_data/
+server/database/mongo_log/
+
