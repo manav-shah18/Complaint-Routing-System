@@ -13,7 +13,10 @@ Analyze the raw customer complaints dataset to understand structure, missing val
 EDA findings and analysis outputs.
 
 ## Implementation Summary
-- `nlp/data/eda.py` implements the EDA pipeline.
+- `notebooks/legacy_checks/eda.py` implements the EDA pipeline (moved out of
+  `server/nlp/` during the 2026-09-27 architecture cleanup — it was never
+  imported by any production code, so it belongs with the project's other
+  one-off exploration scripts, not inside the served package).
 - `analyze_structure`: rows, columns, data types, memory usage.
 - `analyze_missing_values`: missing counts and percentages.
 - `analyze_duplicates`: duplicate rows, duplicate complaint IDs, duplicate narratives.

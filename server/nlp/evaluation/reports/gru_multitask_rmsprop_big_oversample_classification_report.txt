@@ -1,0 +1,33 @@
+=== gru_multitask_rmsprop_big_oversample - Department classification report (test split) ===
+Accuracy: 0.8378  Macro-F1: 0.7962
+
+                                    precision    recall  f1-score   support
+
+                   Debt Collection       0.85      0.81      0.83      4791
+       Credit Reporting & Disputes       0.88      0.84      0.86      4626
+          Mortgage & Housing Loans       0.93      0.93      0.93      3658
+                     Card Services       0.78      0.80      0.79      2365
+                Banking Operations       0.76      0.80      0.78      1703
+                     Student Loans       0.86      0.91      0.88      1330
+         Consumer & Personal Loans       0.66      0.76      0.71      1274
+Money Transfers & Digital Services       0.54      0.65      0.59       248
+
+                          accuracy                           0.84     19995
+                         macro avg       0.78      0.81      0.80     19995
+                      weighted avg       0.84      0.84      0.84     19995
+
+
+=== gru_multitask_rmsprop_big_oversample - Urgency classification report (test split, heuristic-label target) ===
+Accuracy: 0.9509  Macro-F1: 0.8874
+NOTE: urgency labels are a heuristic proxy (nlp/labels/taxonomy.py), not verified ground truth.
+These numbers measure self-consistency with that heuristic, not real-world urgency accuracy.
+
+              precision    recall  f1-score   support
+
+         Low       0.99      0.98      0.98     14795
+      Medium       0.94      0.91      0.93      3482
+        High       0.71      0.81      0.75      1718
+
+    accuracy                           0.95     19995
+   macro avg       0.88      0.90      0.89     19995
+weighted avg       0.95      0.95      0.95     19995

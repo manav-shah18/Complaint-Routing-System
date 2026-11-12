@@ -1,0 +1,16 @@
+{
+  "run_name": "gru_multitask_rmsprop_big_noweights_seed7",
+  "temperature": 1.0826796293258667,
+  "ece_before": 0.014624356391818024,
+  "ece_after": 0.008030251986862986,
+  "fitted_on": "validation",
+  "gate": {
+    "min_confidence": 0.57,
+    "flag_rate": 0.0951,
+    "accuracy_below": 0.469,
+    "accuracy_above": 0.9048,
+    "derived": true,
+    "target_accuracy": 0.5,
+    "max_flag_rate": 0.1
+  }
+}

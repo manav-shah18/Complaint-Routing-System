@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Complaint Routing System</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="topbar">
+    <a class="brand" href="/" aria-label="Complaint Routing System home"><span class="brand-mark">CR</span><span>Complaint Routing</span></a>
+    <nav aria-label="Main navigation">
+      <a href="#submit">New complaint</a>
+      <a href="#queue">Review queue</a>
+      <a href="#history">History</a>
+    </nav>
+    <span class="product-tag">AI WORKSPACE</span>
+  </div>
+  <div class="hero">
+    <div>
+      <p class="eyebrow">CUSTOMER OPERATIONS / ROUTING DESK</p>
+      <h1>Complaint Routing System</h1>
+      <p class="sub">Turn customer feedback into a clear next step. Review the model’s routing, urgency, and supporting signals in one place.</p>
+    </div>
+    <p id="model-banner" class="banner" role="status" aria-live="polite">Checking backend…</p>
+  </div>
+</header>
+
+<main>
+  <section id="submit" class="card composer-card">
+    <div class="section-heading"><div><p class="eyebrow">01 / INTAKE</p><h2>Submit a complaint</h2></div><span class="section-mark">01</span></div>
+    <label class="field-label" for="complaint-input">Complaint details</label>
+    <textarea id="complaint-input" rows="7" maxlength="20000" aria-describedby="input-hint"
+      placeholder="Example: Wells Fargo has been calling me every day about a debt I already paid off. They refuse to verify the debt and this is affecting my credit report."></textarea>
+    <p id="input-hint" class="field-hint">Include the company, issue, and what happened. 10–20,000 characters.</p>
+
+    <div class="row">
+      <button id="predict-btn" class="primary"><span>Route complaint</span><span aria-hidden="true">→</span></button>
+      <label class="checkbox">
+        <input type="checkbox" id="save-checkbox" checked>
+        Save to database
+      </label>
+    </div>
+
+    <div class="examples">
+      <span>Try an example:</span>
+      <button class="example-btn" data-text="Wells Fargo has been calling me every day about a debt I already paid off. They refuse to verify the debt and keep harassing me at work.">Debt collection</button>
+      <button class="example-btn" data-text="URGENT! Someone opened a credit card in my name without my permission. This is identity theft and fraud. I need this resolved immediately before more damage is done.">Fraud / urgent</button>
+      <button class="example-btn" data-text="My mortgage servicer keeps misapplying my escrow payments and now says I am behind on my loan even though I have paid every month.">Mortgage</button>
+      <button class="example-btn" data-text="There is incorrect information on my credit report. I disputed it with the credit bureau months ago and they never completed their investigation.">Credit report</button>
+    </div>
+
+    <p id="error-box" class="error hidden"></p>
+    <p id="loading-box" class="loading hidden">Processing complaint…</p>
+  </section>
+
+  <section id="results" class="hidden" aria-live="polite">
+
+    <div class="card decision">
+      <h2>Routing decision</h2>
+      <div id="review-warning" class="review-warning hidden">
+        <strong>Routed to Human Review — not sent to a department automatically.</strong>
+        <ul id="review-reasons"></ul>
+      </div>
+      <div class="decision-grid">
+        <div>
+          <span class="label">Department</span>
+          <span id="dept-value" class="big"></span>
+          <span id="dept-conf" class="muted"></span>
+        </div>
+        <div>
+          <span class="label">Urgency</span>
+          <span id="urgency-value" class="big"></span>
+          <span id="urgency-conf" class="muted"></span>
+        </div>
+        <div>
+          <span class="label">Status</span>
+          <span id="status-value" class="big"></span>
+          <span id="saved-id" class="muted"></span>
+        </div>
+      </div>
+      <p id="urgency-source-note" class="note"></p>
+    </div>
+
+    <div class="two-col">
+
+      <!-- NLP panel -->
+      <div class="card">
+        <h2>2. NLP output</h2>
+        <p class="panel-sub">Every step the NLP pipeline ran on this complaint.</p>
+
+        <h3>Cleaned text (used for POS tagging)</h3>
+        <pre id="nlp-clean"></pre>
+
+        <h3>Processed text (fed to the model)</h3>
+        <pre id="nlp-processed"></pre>
+
+        <h3>POS tags</h3>
+        <div id="nlp-pos" class="chips"></div>
+
+        <h3>Named entities (organisations / products)</h3>
+        <div id="nlp-entities" class="chips"></div>
+
+        <h3>Extracted information</h3>
+        <table id="nlp-extracted" class="kv"></table>
+
+        <h3>Linguistic features</h3>
+        <table id="nlp-features" class="kv"></table>
+      </div>
+
+      <!-- DL panel -->
+      <div class="card">
+        <h2>3. Deep-learning output</h2>
+        <p class="panel-sub" id="dl-model-note"></p>
+
+        <h3>Department probabilities</h3>
+        <div id="dl-dept-bars" class="bars"></div>
+
+        <h3>Urgency probabilities</h3>
+        <div id="dl-urgency-bars" class="bars"></div>
+
+        <h3>Words the model focused on</h3>
+        <p class="panel-sub" id="dl-attention-note"></p>
+        <div id="dl-tokens" class="chips"></div>
+      </div>
+
+    </div>
+  </section>
+
+  <section id="queue" class="card">
+    <div class="row space-between">
+      <h2>Review queue</h2>
+      <button id="refresh-queue" class="secondary">Refresh</button>
+    </div>
+    <p class="panel-sub">
+      Complaints the model would not route on its own, most urgent first.
+      Work through them here.
+    </p>
+
+    <div id="queue-stats" class="queue-stats"></div>
+
+    <p id="queue-empty" class="muted">Nothing waiting for review.</p>
+    <table id="queue-table" class="history hidden">
+      <thead>
+        <tr><th>#</th><th>Complaint</th><th>Model suggested</th><th>Urgency</th><th>Why held</th><th>Action</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section id="history" class="card">
+    <div class="row space-between">
+      <h2>Complaint history</h2>
+      <button id="refresh-history" class="secondary">Refresh</button>
+    </div>
+
+    <div class="filters">
+      <input type="search" id="filter-search" placeholder="Search complaint text…">
+      <select id="filter-status">
+        <option value="">Any status</option>
+        <option value="queued">Queued</option>
+        <option value="needs_review">Needs review</option>
+        <option value="in_progress">In progress</option>
+        <option value="resolved">Resolved</option>
+        <option value="rejected">Rejected</option>
+      </select>
+      <select id="filter-urgency">
+        <option value="">Any urgency</option>
+        <option value="High">High</option>
+        <option value="Medium">Medium</option>
+        <option value="Low">Low</option>
+      </select>
+      <select id="filter-department"><option value="">Any department</option></select>
+      <select id="filter-sort">
+        <option value="recent">Newest first</option>
+        <option value="priority">Priority (urgent first)</option>
+        <option value="oldest">Oldest first</option>
+      </select>
+      <button id="clear-filters" class="secondary">Clear</button>
+    </div>
+
+    <p id="history-empty" class="muted">No complaints saved yet.</p>
+    <table id="history-table" class="history hidden">
+      <thead>
+        <tr><th>#</th><th>Complaint</th><th>Department</th><th>Urgency</th><th>Confidence</th><th>Status</th><th>When</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

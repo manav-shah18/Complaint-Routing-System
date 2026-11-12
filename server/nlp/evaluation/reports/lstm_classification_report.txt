@@ -1,0 +1,17 @@
+=== lstm - Department classification report (test split) ===
+Accuracy: 0.8532  Macro-F1: 0.8168
+
+                                    precision    recall  f1-score   support
+
+                   Debt Collection       0.86      0.84      0.85      4791
+       Credit Reporting & Disputes       0.91      0.84      0.87      4626
+          Mortgage & Housing Loans       0.93      0.94      0.93      3658
+                     Card Services       0.79      0.84      0.81      2365
+                Banking Operations       0.80      0.80      0.80      1703
+                     Student Loans       0.86      0.92      0.89      1330
+         Consumer & Personal Loans       0.68      0.78      0.72      1274
+Money Transfers & Digital Services       0.59      0.73      0.65       248
+
+                          accuracy                           0.85     19995
+                         macro avg       0.80      0.83      0.82     19995
+                      weighted avg       0.86      0.85      0.85     19995
